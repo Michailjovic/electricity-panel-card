@@ -10,6 +10,7 @@ import {
   moduleReadout,
   loadBand,
   wrappedRailSize,
+  sumCircuitPhases,
   RAIL_GAP,
   MIN_POSITION_WIDTH,
   slotTimeMs,
@@ -87,19 +88,23 @@ describe('slotTimeMs / dayEndMs — DST safety', () => {
 
 describe('fmtMins / fmtDur', () => {
   it('formats minutes under an hour without the hour part', () => {
-    expect(fmtMins(0)).toBe('0m');
-    expect(fmtMins(45)).toBe('45m');
+    expect(fmtMins(0)).toBe('0 min');
+    expect(fmtMins(45)).toBe('45 min');
   });
 
   it('formats minutes over an hour with both parts', () => {
-    expect(fmtMins(90)).toBe('1h 30m');
-    expect(fmtMins(125.9)).toBe('2h 5m');
+    expect(fmtMins(90)).toBe('1 h 30 min');
+    expect(fmtMins(125.9)).toBe('2 h 5 min');
   });
 
-  it('fmtDur omits the minutes part on an exact hour', () => {
-    expect(fmtDur(60)).toBe('1h');
-    expect(fmtDur(100)).toBe('1h 40m');
-    expect(fmtDur(45)).toBe('45m');
+  it('omits the minutes part on an exact hour', () => {
+    expect(fmtMins(240)).toBe('4 h');
+    expect(fmtDur(60)).toBe('1 h');
+  });
+
+  it('fmtDur uses the same format as fmtMins', () => {
+    expect(fmtDur(100)).toBe('1 h 40 min');
+    expect(fmtDur(45)).toBe('45 min');
   });
 });
 
@@ -251,7 +256,7 @@ describe('mergeMidnightNt (Fáze 1.2)', () => {
     const last = merged[merged.length - 1];
     expect(last.type).toBe('nt');
     expect(last.durMins).toBe(220);
-    expect(last.durStr).toBe('3h 40m');
+    expect(last.durStr).toBe('3 h 40 min');
     expect(last.isCurrent).toBe(true);
     // 1h into a 3h40m window
     expect(last.pct).toBeCloseTo((60 / 220) * 100, 5);
@@ -947,5 +952,33 @@ describe('wrappedRailSize', () => {
   });
   it('returns the configured size before the first measurement', () => {
     expect(wrappedRailSize(0, 12)).toBe(12);
+  });
+});
+
+describe('sumCircuitPhases', () => {
+  const st: Record<string, number> = {
+    'p.a': 400, 'c.a': 1.8, 'p.b': 1000, 'p.k1': 1500, 'p.k2': 0, 'p.k3': 23, 'c.k1': 6.5, 'v.b': 250,
+  };
+  const read = (id?: string) => (id ? st[id] ?? 0 : 0);
+  it('sums single-phase circuits by phase and 3-phase circuits per phase', () => {
+    const r = sumCircuitPhases([
+      { phase: 'L1', power: 'p.a', current: 'c.a' },
+      { phase: 'L3', power: 'p.b', voltage: 'v.b' },
+      { phases: 3, power_l1: 'p.k1', power_l2: 'p.k2', power_l3: 'p.k3', current_l1: 'c.k1' },
+    ], read)!;
+    expect(r[0].w).toBe(1900);
+    expect(r[0].a).toBeCloseTo(1.8 + 6.5);
+    expect(r[1]).toEqual({ w: 0, a: 0 });
+    expect(r[2].w).toBe(1023);
+    expect(r[2].a).toBeCloseTo(1000 / 250 + 23 / 230);
+  });
+  it('gives up when a single-phase circuit has no phase', () => {
+    expect(sumCircuitPhases([{ phase: 'L1', power: 'p.a' }, { power: 'p.b' }], read)).toBeNull();
+  });
+  it('gives up when a 3-phase circuit has only a total', () => {
+    expect(sumCircuitPhases([{ phases: 3, power: 'p.b' }], read)).toBeNull();
+  });
+  it('gives up with no circuits', () => {
+    expect(sumCircuitPhases([], read)).toBeNull();
   });
 });

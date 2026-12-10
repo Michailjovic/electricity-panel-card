@@ -51,12 +51,17 @@ export function dayEndMs(base: number): number {
 export function fmtMins(mins: number): string {
   const h = Math.floor(mins / 60);
   const m = Math.floor(mins % 60);
-  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+  if (h > 0) return m ? `${h} h ${m} min` : `${h} h`;
+  return `${m} min`;
 }
 
-/** Compact duration for schedule rows, e.g. "1h 40m", "1h", "45m". */
+/**
+ * Duration for schedule rows — since 5.8.1 the same format as every other
+ * duration on the card ("1 h 40 min", "1 h", "45 min"). Until then the card
+ * mixed "1 h 40 min" (countdown), "3h 40m" (NT left) and "1h 40m" (rows).
+ */
 export function fmtDur(m: number): string {
-  return m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ''}` : `${m}m`;
+  return fmtMins(m);
 }
 
 /** Today's HDO day-type from day-of-week + holiday flag + optional
@@ -840,4 +845,62 @@ export function wrappedRailSize(
   const per = Math.max(fit, widest, 1);
   const rows = Math.ceil(size / per);
   return Math.max(Math.ceil(size / rows), Math.min(widest, size));
+}
+
+/** One phase of the meter row: power and current. */
+export interface PhaseReading { w: number; a: number }
+
+/** The parts of a circuit `sumCircuitPhases` needs — a structural subset of
+ *  `CircuitConfig`, so the function stays testable without HA. */
+export interface PhaseSource {
+  phases?: number;
+  phase?: 'L1' | 'L2' | 'L3';
+  power?: string; current?: string; voltage?: string;
+  power_l1?: string; power_l2?: string; power_l3?: string;
+  current_l1?: string; current_l2?: string; current_l3?: string;
+  voltage_l1?: string; voltage_l2?: string; voltage_l3?: string;
+}
+
+/**
+ * Per-phase load summed from the circuits, for a board without `main_meter`.
+ *
+ * Returns `null` unless **every** circuit can be attributed: single-phase
+ * circuits need `phase:`, 3-phase circuits need per-phase power. Bars that
+ * silently leave out circuits look complete and are not — with half the
+ * circuits unassigned the "balance" they show is fiction — so the meter
+ * then shows only the total (variant 3A of `docs/mockup-horni-cast.html`).
+ *
+ * Current comes from the current sensor where there is one, otherwise from
+ * power / voltage (voltage sensor, else 230 V).
+ */
+export function sumCircuitPhases(
+  circuits: PhaseSource[],
+  read: (id?: string) => number,
+): PhaseReading[] | null {
+  if (!circuits.length) return null;
+  const out: PhaseReading[] = [{ w: 0, a: 0 }, { w: 0, a: 0 }, { w: 0, a: 0 }];
+  const amps = (w: number, cur?: string, volt?: string) =>
+    cur ? read(cur) : w / (read(volt) || 230);
+  for (const c of circuits) {
+    if ((c.phases ?? 1) === 3) {
+      const keys = [
+        [c.power_l1, c.current_l1, c.voltage_l1 ?? c.voltage],
+        [c.power_l2, c.current_l2, c.voltage_l2 ?? c.voltage],
+        [c.power_l3, c.current_l3, c.voltage_l3 ?? c.voltage],
+      ] as const;
+      if (keys.some(([pw]) => !pw)) return null;
+      keys.forEach(([pw, cur, volt], i) => {
+        const w = read(pw);
+        out[i].w += w;
+        out[i].a += amps(w, cur, volt);
+      });
+    } else {
+      if (!c.phase || !c.power) return null;
+      const i = c.phase === 'L1' ? 0 : c.phase === 'L2' ? 1 : 2;
+      const w = read(c.power);
+      out[i].w += w;
+      out[i].a += amps(w, c.current, c.voltage);
+    }
+  }
+  return out;
 }

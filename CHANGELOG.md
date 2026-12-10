@@ -5,6 +5,43 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) · Versioning: 
 
 ---
 
+## [5.8.1] — 2026-12-10
+*Skupina F2 z `docs/UX-REVIEW-5.7.md` — horní část `view: panel` podle
+`docs/mockup-horni-cast.html` (varianty 1B, 2A, 3A/3B).*
+
+### 🎨 Changed
+
+- **Denní osa je uvnitř HDO přijímače (6)**, s hodinami 0 · 6 · 12 · 18 · 24
+  pod ní. Samostatná karta s osou zmizela (zůstává jen tehdy, když není
+  přijímač, tj. bez `hdo.switch`). Průběhový proužek slotu odpadl — totéž
+  ukazuje ryska „teď". Horní část je o ~50 px nižší.
+- **Registr T1/T2 je značka ▸ v displeji elektroměru (8)** místo zelené/
+  červené pilulky. Tarif barevně nese jen přijímač a osa.
+- **Pruhy fází místo „main 10.0 / 25 A" (15).** L1/L2/L3 jako
+  `výkon · proud`, pruh proti `panel.main_breaker`; fáze na ≥ 80 % má číslo
+  v amber, pruh si drží barvu fáze. Bez `main_breaker` jen čísla bez pruhů.
+  Na úzkém elektroměru (< 480 px) jsou fáze pod sebou.
+- **Bez `main_meter`:** výkon = součet okruhů (jako dřív), nově i dnešní kWh,
+  ale jen když mají `energy` všechny okruhy. Pruhy fází se sečtou z okruhů
+  **jen když jdou přiřadit všechny** — jednofázové musí mít `phase:`,
+  třífázové výkon po fázích. Pak jsou označené „≈" a tlumené. Jinak pruhy
+  chybí: částečný součet by vypadal jako celý dům.
+- **Jednotný zápis času (9):** všude `1 h 40 min` / `4 h` / `45 min`
+  (dřív vedle sebe „1 h 40 min", „3h 40m" a „1h 40m"), v obou režimech
+  i v řádcích rozvrhu. Odpočet říká, k čemu běží: **NT ends in** / **NT in**;
+  zbytek dne **NT left today**.
+
+### 🧹 Removed
+
+- Tarifní pilulky `em-tar`, proužek `rx-prog`, kontrolka `em-led`;
+  nepoužívané řetězce `ends_in`, `nt_left`, `main_short`.
+
+### ➕ Added
+
+- Čistá funkce `sumCircuitPhases` (+4 testy, celkem 127).
+
+---
+
 ## [5.8.0] — 2026-11-22
 *Skupina F1 z `docs/UX-REVIEW-5.7.md` — interakce v `view: panel`.
 Classic view je beze změny.*

@@ -656,7 +656,7 @@ const PRE_TARIFFS = {
     holiday: { starts: ["02:20", "07:00", "15:20"], offsets: [240, 80, 160] }
   }
 };
-const EP_VERSION = "5.8.0";
+const EP_VERSION = "5.8.1";
 function slotTimeMs(base, hm) {
   const [h2, m2] = hm.split(":").map(Number);
   const d2 = new Date(base);
@@ -672,10 +672,11 @@ function dayEndMs(base) {
 function fmtMins(mins) {
   const h2 = Math.floor(mins / 60);
   const m2 = Math.floor(mins % 60);
-  return h2 > 0 ? `${h2}h ${m2}m` : `${m2}m`;
+  if (h2 > 0) return m2 ? `${h2} h ${m2} min` : `${h2} h`;
+  return `${m2} min`;
 }
 function fmtDur(m2) {
-  return m2 >= 60 ? `${Math.floor(m2 / 60)}h${m2 % 60 ? ` ${m2 % 60}m` : ""}` : `${m2}m`;
+  return fmtMins(m2);
 }
 function computeDayType(dow, isHoliday, workdaySensorState) {
   if (isHoliday) return "holiday";
@@ -1000,6 +1001,33 @@ function wrappedRailSize(inner, railSize, widest = 3, gap = RAIL_GAP, comfortabl
   const per = Math.max(fit, widest, 1);
   const rows = Math.ceil(size / per);
   return Math.max(Math.ceil(size / rows), Math.min(widest, size));
+}
+function sumCircuitPhases(circuits, read) {
+  if (!circuits.length) return null;
+  const out = [{ w: 0, a: 0 }, { w: 0, a: 0 }, { w: 0, a: 0 }];
+  const amps = (w2, cur, volt) => cur ? read(cur) : w2 / (read(volt) || 230);
+  for (const c2 of circuits) {
+    if ((c2.phases ?? 1) === 3) {
+      const keys = [
+        [c2.power_l1, c2.current_l1, c2.voltage_l1 ?? c2.voltage],
+        [c2.power_l2, c2.current_l2, c2.voltage_l2 ?? c2.voltage],
+        [c2.power_l3, c2.current_l3, c2.voltage_l3 ?? c2.voltage]
+      ];
+      if (keys.some(([pw]) => !pw)) return null;
+      keys.forEach(([pw, cur, volt], i2) => {
+        const w2 = read(pw);
+        out[i2].w += w2;
+        out[i2].a += amps(w2, cur, volt);
+      });
+    } else {
+      if (!c2.phase || !c2.power) return null;
+      const i2 = c2.phase === "L1" ? 0 : c2.phase === "L2" ? 1 : 2;
+      const w2 = read(c2.power);
+      out[i2].w += w2;
+      out[i2].a += amps(w2, c2.current, c2.voltage);
+    }
+  }
+  return out;
 }
 var __defProp$1 = Object.defineProperty;
 var __getOwnPropDesc$1 = Object.getOwnPropertyDescriptor;
@@ -2020,14 +2048,15 @@ const STRINGS = {
   nt_low: "NT — low tariff",
   vt_high: "VT — high tariff",
   hdo_unavailable: "HDO — state unavailable",
-  ends_in: "ends in",
+  nt_ends_in: "NT ends in",
+  nt_left_today: "NT left today",
+  main_breaker_print: "main breaker {a} A",
   switching: "switching…",
   today: "Today",
   tomorrow: "Tomorrow",
   weekday: "weekday",
   weekend: "weekend",
   holiday: "holiday",
-  nt_left: "NT left",
   total: "total",
   now: "Now",
   main_meter: "Main meter",
@@ -2063,7 +2092,6 @@ const STRINGS = {
   hdo_receiver: "HDO receiver",
   relay_closed: "relay closed",
   relay_open: "relay open",
-  main_short: "main",
   panel_hint_pick: "Tap a module for its detail and graph.",
   panel_hint_compare: "Tap more modules to line their graphs up on one time axis.",
   shared_axis: "shared Y axis",
@@ -2381,9 +2409,7 @@ let ElectricityPanelCard = class extends i {
     if (!raw || ["unavailable", "unknown", ""].includes(raw)) return "";
     const diff = Math.floor((new Date(raw).getTime() - Date.now()) / 1e3);
     if (diff <= 0) return this._t("switching");
-    const h2 = Math.floor(diff / 3600);
-    const m2 = Math.floor(diff % 3600 / 60);
-    return h2 > 0 ? `${h2} h ${String(m2).padStart(2, "0")} min` : `${m2} min`;
+    return fmtMins(diff / 60);
   }
   _isHolidayToday() {
     var _a2;
@@ -3312,7 +3338,7 @@ let ElectricityPanelCard = class extends i {
   _renderDayTimeline() {
     const data = this._scheduleData();
     if (!data) return A;
-    const left = data.remaining !== null ? b`<span class="nt-remaining">${this._fmtMins(data.remaining)} ${this._t("nt_left")}</span>` : A;
+    const left = data.remaining !== null ? b`<span class="nt-remaining">${this._t("nt_left_today")} ${this._fmtMins(data.remaining)}</span>` : A;
     return b`
       <div class="day-timeline">
         ${this._renderTimeline(data.slots, !data.showing)}
@@ -3378,7 +3404,7 @@ let ElectricityPanelCard = class extends i {
               <span class="nt-remaining-inline">${currentSlot.label}</span>
             ` : A}
             <div class="schedule-nav">
-              ${exp && remaining !== null ? b`<span class="nt-remaining">${this._fmtMins(remaining)} ${this._t("nt_left")} · ${this._fmtMins(totalNT)} ${this._t("total")}</span>` : A}
+              ${exp && remaining !== null ? b`<span class="nt-remaining">${this._t("nt_left_today")} ${this._fmtMins(remaining)} · ${this._fmtMins(totalNT)} ${this._t("total")}</span>` : A}
               ${exp ? b`
                 <button class="sday-btn" @click=${(e2) => {
       e2.stopPropagation();
@@ -3535,7 +3561,7 @@ let ElectricityPanelCard = class extends i {
         </div>
         ${v2.countdown ? b`
           <div class="hdo-cd">
-            <div class="hdo-cd-lbl">${this._t("ends_in")}</div>
+            <div class="hdo-cd-lbl">${this._t(isNT ? "nt_ends_in" : "nt_in")}</div>
             <div class="hdo-cd-val">${v2.countdown}</div>
           </div>
         ` : A}
@@ -4178,38 +4204,75 @@ let ElectricityPanelCard = class extends i {
    * tariff now sits on the devices that physically decide it.
    */
   _renderMeterRow(mods) {
+    var _a2;
     const mm = this._config.main_meter;
     const hv = this._hdoView();
-    const mainMod = mods.find((m2) => m2.id === EP_MAIN_ID);
+    const rating = (_a2 = this._config.panel) == null ? void 0 : _a2.main_breaker;
     const totalW = mm ? this._watts(mm.power_l1) + this._watts(mm.power_l2) + this._watts(mm.power_l3) : mods.reduce((a2, m2) => a2 + (m2.id === EP_MAIN_ID ? 0 : m2.watts), 0);
     const costRate = mm ? this._calcDailyCost(mm.energy_today, mm.power_l1, mm.power_l2, mm.power_l3) : "";
+    const circuits = this._config.circuits ?? [];
+    const kwhToday = (mm == null ? void 0 : mm.energy_today) ? this._kwh(mm.energy_today) : !mm && circuits.length && circuits.every((c2) => c2.energy) ? circuits.reduce((a2, c2) => a2 + this._kwh(c2.energy), 0) : null;
     const tariff = hv && hv.state !== "unk" ? hv.state : void 0;
     const sub = this._metricRow([
-      (mm == null ? void 0 : mm.energy_today) ? `${this._kwh(mm.energy_today).toFixed(1)} ${this._t("kwh_today")}` : null,
-      costRate ? b`<span class="cost-rate">${costRate}</span>` : null,
-      mainMod ? `${this._t("main_short")} ${mainMod.amps.toFixed(1)}${mainMod.ratingA ? ` / ${mainMod.ratingA}` : ""} A` : null
+      kwhToday !== null ? `${kwhToday.toFixed(1)} ${this._t("kwh_today")}` : null,
+      costRate ? b`<span class="cost-rate">${costRate}</span>` : null
     ]);
+    const phases = mm ? [1, 2, 3].map((i2) => {
+      const k2 = i2;
+      const w2 = this._watts(mm[`power_l${k2}`]);
+      const cur = mm[`current_l${k2}`];
+      return { w: w2, a: cur ? this._num(cur) : w2 / (this._num(mm[`voltage_l${k2}`]) || 230) };
+    }) : sumCircuitPhases(circuits, (id) => this._num(id));
+    const prints = [
+      mm ? null : this._t("em_sum_circuits"),
+      rating && phases ? this._t("main_breaker_print", { a: String(rating) }) : null
+    ].filter(Boolean).join(" · ");
     return b`
       <div class="em-row">
         <div class="em">
           <div class="em-top">
-            <span class="em-print">${this._t("em_meter")}</span><span class="em-led"></span>
-            ${mm ? A : b`<span class="em-print r">${this._t("em_sum_circuits")}</span>`}
+            <span class="em-print">${this._t("em_meter")}</span>
+            ${prints ? b`<span class="em-print r">${prints}</span>` : A}
           </div>
           <div class="em-lcd">
-            <div class="em-big">${this._fmtW(totalW)}</div>
-            <div class="em-sub">${sub}</div>
+            <div class="lcd-head">
+              <div class="em-big">${this._fmtW(totalW)}</div>
+              ${tariff ? b`
+                <div class="lcd-reg" aria-label="${tariff === "nt" ? "T2 · NT" : "T1 · VT"}">
+                  <span class=${tariff === "vt" ? "on" : ""}>T1</span>
+                  <span class=${tariff === "nt" ? "on" : ""}>T2</span>
+                </div>` : A}
+            </div>
+            ${kwhToday !== null || costRate ? b`<div class="em-sub">${sub}</div>` : A}
           </div>
-          ${tariff ? b`
-            <div class="em-tar">
-              <span class=${tariff === "vt" ? "vt" : ""}>T1 · VT</span>
-              <span class=${tariff === "nt" ? "nt" : ""}>T2 · NT</span>
-            </div>` : A}
+          ${phases ? this._renderPhaseBars(phases, rating, !mm) : A}
         </div>
         ${hv ? this._renderHdoReceiver(hv) : A}
       </div>`;
   }
+  /** L1/L2/L3 as power · current, each with a bar against the main breaker
+   *  rating. No rating configured → values only, no bars (nothing to scale
+   *  against). Bars keep the phase colour; a phase at ≥ 80 % turns its
+   *  number amber — amber is the warning colour, the bar is identity. */
+  _renderPhaseBars(ph, rating, estimate) {
+    const pre = estimate ? "≈ " : "";
+    return b`
+      <div class="ph ${estimate ? "est" : ""}">
+        ${ph.map((p2, i2) => {
+      const pct = rating ? p2.a / rating * 100 : 0;
+      const band = loadBand(pct);
+      return b`
+            <div class="ph-c">
+              <b class="l${i2 + 1}">L${i2 + 1}</b>
+              ${rating ? b`<div class="trk l${i2 + 1}"><i style="width:${Math.min(100, pct).toFixed(1)}%"></i></div>` : b`<span class="ph-gap"></span>`}
+              <span class="v ${band === "high" || band === "over" ? "hot" : ""}"><span class="kw">${pre}${this._fmtW(p2.w)}</span> · ${p2.a.toFixed(1)} A</span>
+            </div>`;
+    })}
+      </div>`;
+  }
   _renderHdoReceiver(v2) {
+    const data = this._scheduleData();
+    const left = data && data.remaining !== null ? `${this._t("nt_left_today")} ${this._fmtMins(data.remaining)}` : "";
     return b`
       <div class="rx ${v2.state}">
         <div class="em-top">
@@ -4220,17 +4283,26 @@ let ElectricityPanelCard = class extends i {
           <div class="rx-state"><span class="rx-led"></span>${v2.state === "unk" ? this._t("hdo_unavailable") : v2.state.toUpperCase()}</div>
           ${v2.countdown ? b`
             <div class="rx-cd">
-              <div class="rx-cd-lbl">${this._t("ends_in")}</div>
+              <div class="rx-cd-lbl">${this._t(v2.state === "nt" ? "nt_ends_in" : "nt_in")}</div>
               <div class="rx-cd-val">${v2.countdown}</div>
             </div>` : A}
         </div>
-        ${v2.state !== "unk" ? b`
-          <div class="rx-sub">${this._metricRow([
+        ${v2.state !== "unk" || left ? b`
+          <div class="rx-subrow">
+            ${v2.state !== "unk" ? b`<div class="rx-sub">${this._metricRow([
       v2.price ? `${this._fmtPrice(v2.price)} ${v2.currency}/kWh` : null,
       v2.fromSchedule ? null : this._t(v2.state === "nt" ? "relay_closed" : "relay_open")
     ])}</div>` : A}
-        ${v2.slotPct >= 0 ? b`<div class="rx-prog"><i style="width:${v2.slotPct.toFixed(1)}%"></i></div>` : A}
+            ${left ? b`<div class="rx-left">${left}</div>` : A}
+          </div>` : A}
         ${v2.note ? b`<div class="rx-note">${v2.note}</div>` : A}
+        ${data ? b`
+          <div class="rx-tl">
+            ${this._renderTimeline(data.slots, !data.showing)}
+            <div class="rx-ticks" aria-hidden="true">
+              ${[0, 6, 12, 18, 24].map((h2) => b`<span style="left:${h2 / 24 * 100}%">${h2}</span>`)}
+            </div>
+          </div>` : A}
       </div>`;
   }
   // ── panel detail ───────────────────────────────────────────────────────────
@@ -4523,7 +4595,7 @@ let ElectricityPanelCard = class extends i {
     const mods = this._panelModules();
     return b`
       ${this._renderMeterRow(mods)}
-      ${this._renderDayTimeline()}
+      ${this._hdoView() ? A : this._renderDayTimeline()}
       ${this._renderBoard(mods)}
       ${this._renderPanelDetail(mods)}
       ${this._renderHdoSchedule()}`;
@@ -4957,22 +5029,14 @@ ElectricityPanelCard.styles = i$3`
     .em-print { font-size: 9px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase;
       color: var(--ep-mprint); }
     .em-print.r { margin-left: auto; text-transform: none; letter-spacing: .2px; font-weight: 500; }
-    /* Statická červená LED se četla jako chyba/nahrávání a byla další výjimkou
-       z pravidla červená = VT. Kontrolka zůstává jako detail ilustrace, neutrální. */
-    .em-led { width: 6px; height: 6px; border-radius: 50%; background: var(--ep-mprint); opacity: .6; flex-shrink: 0; }
     .em-lcd { background: var(--ep-lcd); color: var(--ep-lcd-text); border-radius: var(--ep-r-sm);
       padding: 7px 10px 8px; font-variant-numeric: tabular-nums; box-shadow: inset 0 1px 3px rgba(0,0,0,.35); }
     .em-big { font-size: var(--ep-fs-hero); font-weight: 600; letter-spacing: -0.6px; line-height: 1.1; }
     .em-sub { font-size: var(--ep-fs-meta); margin-top: 3px; opacity: .85; }
     .em-sub .metric-sep, .rx-sub .metric-sep { color: inherit; opacity: .6; margin: 0 5px; }
-    .em-tar { display: flex; gap: 6px; margin-top: 8px; }
-    .em-tar span { font-size: var(--ep-fs-micro); font-weight: 700; letter-spacing: .4px; padding: 2px 8px;
-      border-radius: var(--ep-r-pill); border: 1px solid var(--ep-cover-edge); color: var(--ep-mprint); }
-    .em-tar span.nt { background: rgba(34,197,94,.16); border-color: #22c55e; color: #22c55e; }
-    .em-tar span.vt { background: rgba(239,68,68,.14); border-color: #ef4444; color: #ef4444; }
     .rx-badge { margin-left: auto; font-size: 9px; font-weight: 600; padding: 1px 6px;
       border-radius: var(--ep-r-pill); background: var(--ep-badge-bg); color: var(--ep-badge-fg); }
-    .rx-main { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; margin-top: auto; }
+    .rx-main { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; margin-top: 2px; }
     .rx-state { display: flex; align-items: center; gap: 7px; font-size: var(--ep-fs-sub); font-weight: 600; }
     .rx.nt .rx-state { color: #22c55e; }
     .rx.vt .rx-state { color: #ef4444; }
@@ -4983,10 +5047,42 @@ ElectricityPanelCard.styles = i$3`
     .rx-cd-lbl { font-size: var(--ep-fs-micro); color: var(--ep-text-dim); }
     .rx-cd-val { font-size: var(--ep-fs-sub); font-weight: 600; color: var(--ep-text); font-variant-numeric: tabular-nums; }
     .rx-sub { font-size: var(--ep-fs-meta); color: var(--ep-text-dim); font-variant-numeric: tabular-nums; }
-    .rx-prog { height: 3px; border-radius: var(--ep-r-pill); background: rgba(127,127,127,.2); overflow: hidden; }
-    .rx-prog i { display: block; height: 100%; border-radius: var(--ep-r-pill); }
-    .rx.nt .rx-prog i { background: #22c55e; }
-    .rx.vt .rx-prog i { background: #ef4444; }
+    /* v5.8.1 (F2): registr T1/T2 je značka v displeji (jako šipka na elektroměru),
+       pod displejem pruhy fází, denní osa je uvnitř přijímače. */
+    .lcd-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+    .lcd-reg { display: flex; gap: 10px; font-size: var(--ep-fs-micro); font-weight: 700; letter-spacing: .5px;
+      padding-top: 4px; flex-shrink: 0; }
+    .lcd-reg span { opacity: .32; position: relative; padding-left: 9px; }
+    .lcd-reg span.on { opacity: 1; }
+    .lcd-reg span.on::before { content: ''; position: absolute; left: 0; top: 50%; transform: translateY(-50%);
+      border-left: 6px solid currentColor; border-top: 4px solid transparent; border-bottom: 4px solid transparent; }
+    .em { container-type: inline-size; }
+    .ph { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 9px; }
+    .ph-c { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .ph b { font-size: var(--ep-fs-micro); font-weight: 700; letter-spacing: .3px; flex-shrink: 0; }
+    .ph b.l1 { color: var(--ep-l1); } .ph b.l2 { color: var(--ep-l2); } .ph b.l3 { color: var(--ep-l3); }
+    .ph .trk { flex: 1; min-width: 16px; height: 6px; border-radius: var(--ep-r-pill);
+      background: rgba(127,127,127,.2); position: relative; overflow: hidden; }
+    .ph .trk i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: var(--ep-r-pill); }
+    .ph .trk.l1 i { background: var(--ep-l1); } .ph .trk.l2 i { background: var(--ep-l2); }
+    .ph .trk.l3 i { background: var(--ep-l3); }
+    .ph.est .trk i { opacity: .55; }
+    .ph-gap { flex: 1; }
+    .ph .v { font-size: var(--ep-fs-meta); color: var(--ep-text-mid); text-align: right;
+      font-variant-numeric: tabular-nums; flex-shrink: 0; white-space: nowrap; }
+    .ph .v .kw { color: var(--ep-text); }
+    .ph .v.hot, .ph .v.hot .kw { color: var(--warning-color, #f59e0b); }
+    /* výkon · proud se do tří sloupců na úzkém elektroměru nevejde → řádky */
+    @container (max-width: 480px) { .ph { grid-template-columns: 1fr; gap: 5px; } }
+    .rx-subrow { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+    .rx-left { font-size: var(--ep-fs-micro); color: var(--ep-text-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .rx-tl { margin-top: auto; padding-top: 4px; }
+    .rx-tl .timeline-bar { margin-bottom: 0; }
+    .rx-ticks { position: relative; height: 12px; margin-top: 5px; font-size: 9px; color: var(--ep-mprint);
+      font-variant-numeric: tabular-nums; }
+    .rx-ticks span { position: absolute; top: 0; transform: translateX(-50%); }
+    .rx-ticks span:first-child { transform: none; }
+    .rx-ticks span:last-child { transform: translateX(-100%); }
     .rx-note { font-size: var(--ep-fs-micro); color: var(--warning-color, #f59e0b); line-height: 1.4; }
 
     /* ── rozvaděč pod krytem: kryt, výřez na každou řadu, záslepky ── */

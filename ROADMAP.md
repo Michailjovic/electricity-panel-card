@@ -277,7 +277,7 @@ Modul jističe jako skutečně nakreslený objekt místo HTML boxů — jen pro
 
 ---
 
-### 5.7 Rozbor UX po v5.7.0 → v5.7.1, v5.8.0 …
+### 5.7 Rozbor UX po v5.7.0 → v5.7.1, v5.8.0, v5.8.1 …
 
 Podklad: `docs/UX-REVIEW-5.7.md` (24 nálezů, render s reálnou konfigurací).
 
@@ -289,8 +289,10 @@ Podklad: `docs/UX-REVIEW-5.7.md` (24 nálezů, render s reálnou konfigurací).
       přepínač „compare", klik na modul nikdy nepřepíná; každé on/off
       v panel view potvrzované v kartě; výchozí detail = hlavní jistič;
       zalamování lišty na úzké kartě
-- [ ] **F2 — horní část (mockup):** časová osa do HDO přijímače, registr
-      T1/T2 do LCD, jednotné odpočty, fázové pruhy hlavního jističe v LCD
+- [x] **F2 — horní část** (v5.8.1, `docs/mockup-horni-cast.html`): osa
+      s hodinami v HDO přijímači, registr T1/T2 v displeji, pruhy fází
+      `výkon · proud`, bez `main_meter` fáze jen když jdou přiřadit všechny
+      okruhy, jednotný zápis času
 - [ ] **G — grafy:** osa Y od nuly, časová osa + sdílený kurzor, tarifní
       pásma za grafem
 - [ ] **H — detail a modul:** 3f zařízení po fázích, škála písma
@@ -325,6 +327,7 @@ Podklad: `docs/UX-REVIEW-5.7.md` (24 nálezů, render s reálnou konfigurací).
 | 5.6 — grafika modulu (varianta B) | 5.7.0 | minor |
 | 5.7 — UX opravy (E) | 5.7.1 | patch |
 | 5.7 — interakce (F1) | 5.8.0 | minor |
+| 5.7 — horní část (F2) | 5.8.1 | patch |
 | 5.4 — fázová bilance | 5.9.0 | minor |
 | 4 — publikace | 6.0.0 | major (public release) |
 

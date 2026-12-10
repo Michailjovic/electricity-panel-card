@@ -1,4 +1,4 @@
-export const EP_VERSION = '5.8.0';
+export const EP_VERSION = '5.8.1';
 
 // ── Home Assistant types ────────────────────────────────────────────────────
 
