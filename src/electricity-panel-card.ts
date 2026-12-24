@@ -1903,49 +1903,61 @@ export class ElectricityPanelCard extends LitElement {
     if ((d.channels?.length ?? 0) > 0) {
       const chTotalW = d.channels!.reduce((s, ch) => s + this._watts(ch.power), 0);
       const chTotalA = d.channels!.reduce((s, ch) => s + this._num(ch.current), 0);
-      const hasChMetrics = d.channels!.some(ch => ch.power || ch.current);
+      // The sum says "?" only when no channel reports — with some of them dead
+      // the rest is still a real number, and the dead rows say "?" themselves.
+      const measured = d.channels!.filter(ch => ch.power);
+      const sum = moduleReadout(chTotalW, 'l', {
+        switchOff: false,
+        noData: measured.length > 0 && measured.every(ch => !this._isAvail(ch.power)),
+      });
+      const hasAmps = d.channels!.some(ch => this._isAvail(ch.current));
       return html`
         <div class="device-group">
           <div class="device-group-label">
             <span>${d.name}</span>
-            ${hasChMetrics ? html`<span class="ch-sum">${this._fmtW(chTotalW)} · ${chTotalA.toFixed(1)} A</span>` : nothing}
+            ${measured.length ? html`<span class="ch-sum ${sum.tone}">${sum.text}${hasAmps
+              ? html` · ${chTotalA.toFixed(1)} A` : nothing}</span>` : nothing}
           </div>
           ${d.channels!.map(ch => this._renderChannel(ch))}
         </div>
       `;
     }
 
-    const isOn = this._isOn(d.switch);
-    const power = this._watts(d.power);
-    const current = this._num(d.current);
-    return html`
-      <div class="device-row">
-        <div class="status-dot sm ${isOn ? 'on' : d.switch ? 'off' : 'none'}"></div>
-        <span class="device-name">${d.name}</span>
-        <span class="device-metrics">
-          ${power > 0 ? html`${this._fmtW(power)}` : nothing}
-          ${current > 0 ? html` · ${current.toFixed(1)} A` : nothing}
-        </span>
-        ${d.switch ? this._switchCtl(d.switch, d.name, true) : nothing}
-      </div>
-    `;
+    return this._renderDeviceRow(d);
   }
 
   // ── Render: channel ────────────────────────────────────────────────────────
 
   private _renderChannel(ch: DeviceChannel): TemplateResult {
-    const isOn = this._isOn(ch.switch);
-    const power = this._watts(ch.power);
-    const current = this._num(ch.current);
+    return this._renderDeviceRow(ch, true);
+  }
+
+  /**
+   * One row for a device or a channel, in the same vocabulary as a module's
+   * display (`moduleReadout`): "0 W" drawing nothing, "—" switched off, "?"
+   * not responding. Until 5.8.1 an unplugged smart strip looked exactly like
+   * one that was switched off — grey dot and a working toggle — and a measured
+   * device at 0 W looked like one with no sensor at all.
+   */
+  private _renderDeviceRow(d: DeviceChannel, channel = false): TemplateResult {
+    const isOn = this._isOn(d.switch);
+    const current = this._num(d.current);
+    const noData = this._anyUnavail([d.switch, d.power]);
+    const ro = moduleReadout(this._watts(d.power), 'l', {
+      switchOff: this._state(d.switch) === 'off', noData,
+    });
+    const nodata = ro.tone === 'nodata';
+    // Without a power sensor there is no reading to show — but "?" still
+    // applies to a switch-only device that stopped responding.
+    const text = d.power || nodata ? ro.text : '';
     return html`
-      <div class="device-row channel">
-        <div class="status-dot sm ${isOn ? 'on' : ch.switch ? 'off' : 'none'}"></div>
-        <span class="device-name">${ch.name}</span>
-        <span class="device-metrics">
-          ${power > 0 ? html`${this._fmtW(power)}` : nothing}
-          ${current > 0 ? html` · ${current.toFixed(1)} A` : nothing}
+      <div class="device-row ${channel ? 'channel' : ''} ${nodata ? 'nodata' : ''}">
+        <div class="status-dot sm ${nodata ? 'nodata' : isOn ? 'on' : d.switch ? 'off' : 'none'}"></div>
+        <span class="device-name">${d.name}</span>
+        <span class="device-metrics ${ro.tone}" title=${nodata ? this._t('not_responding') : nothing}>
+          ${text}${current > 0 && !nodata ? html`${text ? ' · ' : ''}${current.toFixed(1)} A` : nothing}
         </span>
-        ${ch.switch ? this._switchCtl(ch.switch, ch.name, true) : nothing}
+        ${this._isAvail(d.switch) ? this._switchCtl(d.switch!, d.name, true) : nothing}
       </div>
     `;
   }
@@ -2864,7 +2876,11 @@ export class ElectricityPanelCard extends LitElement {
   }
 
   private _renderPanelDevices(m: PanelModule): TemplateResult {
-    const devices = m.circuit?.devices ?? [];
+    // Stand-alone devices first: listed after a strip, one of them reads as
+    // the strip's last socket.
+    const all = m.circuit?.devices ?? [];
+    const isGroup = (d: CircuitDevice) => (d.channels?.length ?? 0) > 0;
+    const devices = [...all.filter(d => !isGroup(d)), ...all.filter(isGroup)];
     if (!devices.length) {
       return html`<div class="dev-empty">${this._t('no_devices')}</div>`;
     }
@@ -3271,6 +3287,7 @@ export class ElectricityPanelCard extends LitElement {
     .status-dot.off { background: var(--ep-text-faint); }
     .status-dot.none { background: transparent; border: 1px solid var(--ep-text-faint); }
     .status-dot.sm  { width: 6px; height: 6px; }
+    .status-dot.nodata { background: transparent; border: 1px dashed var(--warning-color, #f59e0b); }
 
     .expand-btn { display: flex; align-items: center; gap: 4px; background: transparent; border: 1px solid var(--ep-border2); border-radius: var(--ep-r-sm); cursor: pointer; color: var(--ep-text-mid); padding: 3px 8px; flex-shrink: 0; }
     .expand-btn:hover { background: var(--ep-accent-bg); }
@@ -3283,6 +3300,7 @@ export class ElectricityPanelCard extends LitElement {
     .tp-device-col .device-group-label { padding-left: 0; }
     .tp-device-col .device-row { padding-left: 0; }
     .device-group { margin-bottom: 8px; }
+    .device-row + .device-group { margin-top: 8px; }
     .device-group-label { display: flex; justify-content: space-between; align-items: center; font-size: var(--ep-fs-micro); font-weight: 600; text-transform: uppercase; letter-spacing: .8px; color: var(--ep-text-dim); margin-bottom: 4px; padding-left: 14px; }
     .ch-sum { font-size: var(--ep-fs-micro); font-weight: 600; color: var(--ep-accent); letter-spacing: 0; text-transform: none; font-variant-numeric: tabular-nums; }
     .device-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--ep-border); }
@@ -3290,6 +3308,7 @@ export class ElectricityPanelCard extends LitElement {
     .device-row.channel { padding-left: 8px; }
     .device-name { flex: 1; font-size: var(--ep-fs-body); color: var(--ep-text-mid); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .device-metrics { font-size: var(--ep-fs-meta); color: var(--ep-text-dim); white-space: nowrap; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+    .device-metrics.nodata, .ch-sum.nodata { color: var(--warning-color, #f59e0b); font-weight: 700; }
     .note-row { opacity: .6; }
     .note-icon { --mdc-icon-size: 12px; color: var(--ep-text-dim); flex-shrink: 0; }
     .note-row .device-name { font-style: italic; }
@@ -3372,7 +3391,7 @@ export class ElectricityPanelCard extends LitElement {
       padding: 7px 10px 8px; font-variant-numeric: tabular-nums; box-shadow: inset 0 1px 3px rgba(0,0,0,.35); }
     .em-big { font-size: var(--ep-fs-hero); font-weight: 600; letter-spacing: -0.6px; line-height: 1.1; }
     .em-sub { font-size: var(--ep-fs-meta); margin-top: 3px; opacity: .85; }
-    .em-sub .metric-sep, .rx-sub .metric-sep { color: inherit; opacity: .6; margin: 0 5px; }
+    .em-sub .metric-sep, .rx-sub .metric-sep, .rd-meta .metric-sep { color: inherit; opacity: .6; margin: 0 5px; }
     .rx-badge { margin-left: auto; font-size: 9px; font-weight: 600; padding: 1px 6px;
       border-radius: var(--ep-r-pill); background: var(--ep-badge-bg); color: var(--ep-badge-fg); }
     .rx-main { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; margin-top: 2px; }

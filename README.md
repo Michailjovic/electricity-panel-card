@@ -28,16 +28,17 @@ Configured entirely through a built-in GUI editor. No YAML editing required.
 - **Per-circuit metrics** — live watts (W), amperes (A), and kWh today
 - **Daily cost tracking** — NT/VT-split cost since midnight per circuit and for the main meter
 - **Load bar** — visual load indicator relative to the breaker's rated current, with an overload pulse at 95 %
-- **Remote toggle** — turn individual circuits on/off directly from the card, with optional confirmation dialog
+- **Remote toggle** — turn individual circuits on/off directly from the card, with optional confirmation dialog; panel view always asks, right in the card
 - **Critical circuit protection** — lock icon replaces the toggle for circuits that must never be switched off accidentally
 - **3-phase circuits** — rendered in their own row with a 3φ badge and per-phase cells
+- **Device status** — a device that stopped responding shows an amber `?` instead of looking switched off
 - **Device hierarchy** — expand any circuit to see the devices wired behind it, including Shelly multi-channel support (4PM, 2PM)
 - **HDO tariff bar** — optional NT/VT status with countdown to the next switch
 - **Holiday-aware schedule** — workday sensor + public holiday sensor (e.g. `calendar.czechia`) pick the correct weekday/weekend/holiday NT programme, including tomorrow's view
 - **"Wait for NT" hint** (opt-in) — during VT, running circuits show the next NT start and the percentage saving
 - **Sparkline power graphs** — time-aligned history graphs on main meter and circuit phase cells
 - **Theming** — built-in dark design, or `follow_theme: true` to adapt to the active HA theme
-- **Panel view** (opt-in) — `view: panel` draws your board: breakers with levers under the cover, DIN energy meters with a display, blanks on unused positions, and an electricity meter with an HDO receiver on top carrying the totals and the tariff. Tap a module for its detail, tap several to line their graphs up on one axis
+- **Panel view** (opt-in) — `view: panel` draws your board: breakers with levers under the cover, DIN energy meters with a display, blanks on unused positions, and an electricity meter with an HDO receiver on top carrying the totals and the tariff. Tap a module for its detail, turn on **compare** to line several graphs up on one axis
 - **GUI config editor** — full visual editor with entity searchboxes; no manual YAML required
 
 ---
@@ -107,7 +108,7 @@ The editor sections:
 - Name and ID
 - 1-phase or 3-phase selector
 - Critical flag (replaces toggle with lock icon)
-- Confirmation flag (ask before toggling)
+- Confirmation flag (ask before toggling; classic view only — panel view always asks)
 - Rated current in A (used for the load bar)
 - Position in the board, Phase and Module type (breaker / meter) — only used by panel view
 - Entity pickers for switch, power (W), current (A), energy (kWh today), voltage (V) — plus per-phase entities for 3φ circuits
@@ -124,23 +125,24 @@ and position printed on top, and the phase stripe at the bottom. Unused
 positions on a rail are closed with blanks.
 
 Above the board sits the meter cabinet: an **electricity meter** with the total
-power, today's energy and cost, the main breaker's current and the active tariff
-register (T1 · VT / T2 · NT), and an **HDO receiver** with the tariff state,
+power, today's energy and cost, the active tariff register (T1 / T2) and
+L1/L2/L3 bars against the main breaker rating, and an **HDO receiver** with the tariff state,
 price, countdown to the next switch and the switch-vs-schedule note. Together
 they replace the tariff bar — the tariff sits on the devices that decide it.
 Without `main_meter` the meter shows the sum of the circuits; without `hdo`
-the receiver is left out. The day's tariff timeline follows, then the board;
-the schedule and costs block moves below it.
+the receiver is left out. The day's tariff timeline sits inside the receiver;
+the board follows, and the schedule and costs block moves below it.
 
 Modules are drawn at the real pixel width of the rail, and their detail follows
 it: below 44 px per position the rating print and phase labels step aside and
-power is shown as `2.1k`, from 60 px up the lever marks `I`/`O` appear. A whole
-board on one rail (`rail_size` = all positions) scrolls sideways on a narrow
-dashboard rather than squeezing modules below 34 px.
+power is shown as `2.1k`, from 60 px up the lever marks `I`/`O` appear. On a
+narrow dashboard a long rail wraps into several shorter rows rather than
+squeezing its modules.
 
 Tap a module to expand its detail below the rail: full numbers, a large graph
-and the devices wired behind that breaker. Tap several modules and their graphs
-line up side by side on one time axis, with a **shared Y axis** toggle (on by
+and the devices wired behind that breaker. With nothing selected it shows the
+main breaker. Turn on **compare** and tap several modules, and their graphs line
+up side by side on one time axis, with a **shared Y axis** toggle (on by
 default) so the curves are actually comparable — that is the difference between
 "both look busy" and "the boiler draws thirty times what the fridge does".
 A 3-phase module shows L1/L2/L3 side by side, also on one shared scale.

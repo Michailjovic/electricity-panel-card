@@ -19,6 +19,7 @@ const STRINGS: Record<string, string> = {
   total: 'total',
   now: 'Now',
   main_meter: 'Main meter',
+  not_responding: 'not responding',
   three_phase_section: '3-phase circuits',
   single_phase_section: 'Single-phase breakers',
   devices: 'devices',

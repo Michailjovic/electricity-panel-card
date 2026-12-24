@@ -5,6 +5,34 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) · Versioning: 
 
 ---
 
+## [5.8.2] — 2026-12-24
+*Opravy z rozboru karty jako dokumentace rozvaděče (ROADMAP 5.8). Beze změny
+rozložení a konfigurace.*
+
+### 🐞 Fixed
+
+- **Zařízení, které neodpovídá, vypadalo jako vypnuté.** Odpojená chytrá
+  prodlužka měla šedou tečku a normální přepínač. Řádky zařízení a kanálů
+  teď používají stejná označení jako displej modulu od 5.7.1: `0 W` = zapnuto
+  bez odběru, `—` = vypnuto, **amber `?` = spínač nebo senzor výkonu
+  neodpovídá**. Přepínač se u nedostupného spínače nekreslí. Platí pro oba
+  režimy.
+- **Měřené zařízení s odběrem 0 W neukazovalo nic**, takže nešlo poznat od
+  zařízení bez měření.
+- **Součet skupiny si nevymýšlí nuly.** Když neodpovídá žádný kanál, je v něm
+  `?`; proud se vypíše, jen když ho aspoň jeden kanál hlásí (dřív „4 W ·
+  0.0 A" i s vypnutými senzory proudu).
+- **Řádek metrik v detailu měl slepené oddělovače** („0.6 A·0.08 kWh").
+- **Samostatné zařízení za prodlužkou vypadalo jako její zásuvka.** V detailu
+  panel view jsou samostatná zařízení první, skupiny za nimi.
+
+### 📝 Docs
+
+- README odpovídá verzi 5.8: přepínač compare, pruhy fází v elektroměru, denní
+  osa v přijímači, zalamování lišty, potvrzování v kartě.
+
+---
+
 ## [5.8.1] — 2026-12-10
 *Skupina F2 z `docs/UX-REVIEW-5.7.md` — horní část `view: panel` podle
 `docs/mockup-horni-cast.html` (varianty 1B, 2A, 3A/3B).*

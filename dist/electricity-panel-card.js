@@ -656,7 +656,7 @@ const PRE_TARIFFS = {
     holiday: { starts: ["02:20", "07:00", "15:20"], offsets: [240, 80, 160] }
   }
 };
-const EP_VERSION = "5.8.1";
+const EP_VERSION = "5.8.2";
 function slotTimeMs(base, hm) {
   const [h2, m2] = hm.split(":").map(Number);
   const d2 = new Date(base);
@@ -2060,6 +2060,7 @@ const STRINGS = {
   total: "total",
   now: "Now",
   main_meter: "Main meter",
+  not_responding: "not responding",
   three_phase_section: "3-phase circuits",
   single_phase_section: "Single-phase breakers",
   devices: "devices",
@@ -3708,46 +3709,53 @@ let ElectricityPanelCard = class extends i {
     if ((((_a2 = d2.channels) == null ? void 0 : _a2.length) ?? 0) > 0) {
       const chTotalW = d2.channels.reduce((s2, ch) => s2 + this._watts(ch.power), 0);
       const chTotalA = d2.channels.reduce((s2, ch) => s2 + this._num(ch.current), 0);
-      const hasChMetrics = d2.channels.some((ch) => ch.power || ch.current);
+      const measured = d2.channels.filter((ch) => ch.power);
+      const sum = moduleReadout(chTotalW, "l", {
+        switchOff: false,
+        noData: measured.length > 0 && measured.every((ch) => !this._isAvail(ch.power))
+      });
+      const hasAmps = d2.channels.some((ch) => this._isAvail(ch.current));
       return b`
         <div class="device-group">
           <div class="device-group-label">
             <span>${d2.name}</span>
-            ${hasChMetrics ? b`<span class="ch-sum">${this._fmtW(chTotalW)} · ${chTotalA.toFixed(1)} A</span>` : A}
+            ${measured.length ? b`<span class="ch-sum ${sum.tone}">${sum.text}${hasAmps ? b` · ${chTotalA.toFixed(1)} A` : A}</span>` : A}
           </div>
           ${d2.channels.map((ch) => this._renderChannel(ch))}
         </div>
       `;
     }
-    const isOn = this._isOn(d2.switch);
-    const power = this._watts(d2.power);
-    const current = this._num(d2.current);
-    return b`
-      <div class="device-row">
-        <div class="status-dot sm ${isOn ? "on" : d2.switch ? "off" : "none"}"></div>
-        <span class="device-name">${d2.name}</span>
-        <span class="device-metrics">
-          ${power > 0 ? b`${this._fmtW(power)}` : A}
-          ${current > 0 ? b` · ${current.toFixed(1)} A` : A}
-        </span>
-        ${d2.switch ? this._switchCtl(d2.switch, d2.name, true) : A}
-      </div>
-    `;
+    return this._renderDeviceRow(d2);
   }
   // ── Render: channel ────────────────────────────────────────────────────────
   _renderChannel(ch) {
-    const isOn = this._isOn(ch.switch);
-    const power = this._watts(ch.power);
-    const current = this._num(ch.current);
+    return this._renderDeviceRow(ch, true);
+  }
+  /**
+   * One row for a device or a channel, in the same vocabulary as a module's
+   * display (`moduleReadout`): "0 W" drawing nothing, "—" switched off, "?"
+   * not responding. Until 5.8.1 an unplugged smart strip looked exactly like
+   * one that was switched off — grey dot and a working toggle — and a measured
+   * device at 0 W looked like one with no sensor at all.
+   */
+  _renderDeviceRow(d2, channel = false) {
+    const isOn = this._isOn(d2.switch);
+    const current = this._num(d2.current);
+    const noData = this._anyUnavail([d2.switch, d2.power]);
+    const ro = moduleReadout(this._watts(d2.power), "l", {
+      switchOff: this._state(d2.switch) === "off",
+      noData
+    });
+    const nodata = ro.tone === "nodata";
+    const text = d2.power || nodata ? ro.text : "";
     return b`
-      <div class="device-row channel">
-        <div class="status-dot sm ${isOn ? "on" : ch.switch ? "off" : "none"}"></div>
-        <span class="device-name">${ch.name}</span>
-        <span class="device-metrics">
-          ${power > 0 ? b`${this._fmtW(power)}` : A}
-          ${current > 0 ? b` · ${current.toFixed(1)} A` : A}
+      <div class="device-row ${channel ? "channel" : ""} ${nodata ? "nodata" : ""}">
+        <div class="status-dot sm ${nodata ? "nodata" : isOn ? "on" : d2.switch ? "off" : "none"}"></div>
+        <span class="device-name">${d2.name}</span>
+        <span class="device-metrics ${ro.tone}" title=${nodata ? this._t("not_responding") : A}>
+          ${text}${current > 0 && !nodata ? b`${text ? " · " : ""}${current.toFixed(1)} A` : A}
         </span>
-        ${ch.switch ? this._switchCtl(ch.switch, ch.name, true) : A}
+        ${this._isAvail(d2.switch) ? this._switchCtl(d2.switch, d2.name, true) : A}
       </div>
     `;
   }
@@ -4534,7 +4542,12 @@ let ElectricityPanelCard = class extends i {
   }
   _renderPanelDevices(m2) {
     var _a2;
-    const devices = ((_a2 = m2.circuit) == null ? void 0 : _a2.devices) ?? [];
+    const all = ((_a2 = m2.circuit) == null ? void 0 : _a2.devices) ?? [];
+    const isGroup = (d2) => {
+      var _a3;
+      return (((_a3 = d2.channels) == null ? void 0 : _a3.length) ?? 0) > 0;
+    };
+    const devices = [...all.filter((d2) => !isGroup(d2)), ...all.filter(isGroup)];
     if (!devices.length) {
       return b`<div class="dev-empty">${this._t("no_devices")}</div>`;
     }
@@ -4932,6 +4945,7 @@ ElectricityPanelCard.styles = i$3`
     .status-dot.off { background: var(--ep-text-faint); }
     .status-dot.none { background: transparent; border: 1px solid var(--ep-text-faint); }
     .status-dot.sm  { width: 6px; height: 6px; }
+    .status-dot.nodata { background: transparent; border: 1px dashed var(--warning-color, #f59e0b); }
 
     .expand-btn { display: flex; align-items: center; gap: 4px; background: transparent; border: 1px solid var(--ep-border2); border-radius: var(--ep-r-sm); cursor: pointer; color: var(--ep-text-mid); padding: 3px 8px; flex-shrink: 0; }
     .expand-btn:hover { background: var(--ep-accent-bg); }
@@ -4944,6 +4958,7 @@ ElectricityPanelCard.styles = i$3`
     .tp-device-col .device-group-label { padding-left: 0; }
     .tp-device-col .device-row { padding-left: 0; }
     .device-group { margin-bottom: 8px; }
+    .device-row + .device-group { margin-top: 8px; }
     .device-group-label { display: flex; justify-content: space-between; align-items: center; font-size: var(--ep-fs-micro); font-weight: 600; text-transform: uppercase; letter-spacing: .8px; color: var(--ep-text-dim); margin-bottom: 4px; padding-left: 14px; }
     .ch-sum { font-size: var(--ep-fs-micro); font-weight: 600; color: var(--ep-accent); letter-spacing: 0; text-transform: none; font-variant-numeric: tabular-nums; }
     .device-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--ep-border); }
@@ -4951,6 +4966,7 @@ ElectricityPanelCard.styles = i$3`
     .device-row.channel { padding-left: 8px; }
     .device-name { flex: 1; font-size: var(--ep-fs-body); color: var(--ep-text-mid); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .device-metrics { font-size: var(--ep-fs-meta); color: var(--ep-text-dim); white-space: nowrap; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+    .device-metrics.nodata, .ch-sum.nodata { color: var(--warning-color, #f59e0b); font-weight: 700; }
     .note-row { opacity: .6; }
     .note-icon { --mdc-icon-size: 12px; color: var(--ep-text-dim); flex-shrink: 0; }
     .note-row .device-name { font-style: italic; }
@@ -5033,7 +5049,7 @@ ElectricityPanelCard.styles = i$3`
       padding: 7px 10px 8px; font-variant-numeric: tabular-nums; box-shadow: inset 0 1px 3px rgba(0,0,0,.35); }
     .em-big { font-size: var(--ep-fs-hero); font-weight: 600; letter-spacing: -0.6px; line-height: 1.1; }
     .em-sub { font-size: var(--ep-fs-meta); margin-top: 3px; opacity: .85; }
-    .em-sub .metric-sep, .rx-sub .metric-sep { color: inherit; opacity: .6; margin: 0 5px; }
+    .em-sub .metric-sep, .rx-sub .metric-sep, .rd-meta .metric-sep { color: inherit; opacity: .6; margin: 0 5px; }
     .rx-badge { margin-left: auto; font-size: 9px; font-weight: 600; padding: 1px 6px;
       border-radius: var(--ep-r-pill); background: var(--ep-badge-bg); color: var(--ep-badge-fg); }
     .rx-main { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; margin-top: 2px; }

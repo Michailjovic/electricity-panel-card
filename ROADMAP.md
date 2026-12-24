@@ -236,7 +236,7 @@ Nový **volitelný** režim; `view: classic` zůstává výchozí.
 - [ ] **Fázová bilance u hlavního jističe** — průměr/špička za 24 h / 7 dní /
       30 dní + největší odběry na fázi. Vyžaduje dlouhé okno ze statistik
       (`_rangeStatsCache` už podobná data tahá pro Náklady), proto vyčleněno
-      do samostatného kroku → v5.9.0 (posunuto za grafiku modulu 5.6, aby se
+      do samostatného kroku → po v5.11.0 (posunuto za grafiku modulu 5.6, aby se
       kreslila rovnou do nového vzhledu). **Záměrně bez automatického návrhu
       přerovnání** — topná sezóna a léto mají jiný profil, jednorázová rada
       by lhala; karta ukáže čísla za zvolené okno a rozhodnutí nechá na
@@ -269,7 +269,7 @@ Modul jističe jako skutečně nakreslený objekt místo HTML boxů — jen pro
         bez charakteristiky B/C
       - měřič: jen proud, bez zlomku a bez hladiny zatížení
       - bez `main_meter` ukáže elektroměr součet okruhů; bez `hdo` přijímač chybí
-      - fázová bilance se posouvá na v5.8.0 (po rozboru UX → v5.9.0)
+      - fázová bilance se posouvá na v5.8.0 (po rozboru UX → v5.9.0, po rozboru dokumentace → po v5.11.0)
 - [x] Implementace (v5.7.0): SVG tělo v px souřadnicích přes ResizeObserver,
       barvy CSS třídami, text HTML překryvem, bez SVG filtrů; úrovně detailu
       34–43 / 44–59 / 60+ px; záslepky na volných pozicích; čisté funkce
@@ -297,6 +297,27 @@ Podklad: `docs/UX-REVIEW-5.7.md` (24 nálezů, render s reálnou konfigurací).
       pásma za grafem
 - [ ] **H — detail a modul:** 3f zařízení po fázích, škála písma
       modulu, metriky jako mřížka, rozvrh jen NT okna, akcent jen interakce
+
+### 5.8 Karta jako dokumentace rozvaděče → v5.8.2, v5.9.0 …
+
+Hlavní účel karty je vědět, co visí na kterém jističi; měření je druhé.
+Dnes je seznam zařízení až pod grafem, po jednom jističi, a na otázku „na
+kterém jističi je myčka" karta neodpoví.
+
+- [x] **Opravy** (v5.8.2): `?` u zařízení, které neodpovídá, `0 W` u měřeného
+      bez odběru, součty skupin, oddělovače metrik, pořadí v detailu, README
+- [ ] **Legenda a hledání** (v5.9.0): všechny jističe a jejich zařízení
+      viditelné bez klikání, hledání podle zařízení a filtr místností
+      (místnost z HA), detail začíná zařízeními, vypnutí jističe vypíše, co
+      všechno tím zhasne
+      - [x] Rozhodnuto (2026-12-24): **varianta A — kartičky**, ne schéma
+      - [ ] Rozhodnout: co je pod lištou bez výběru — legenda, nebo dál
+            hlavní jistič
+- [ ] **Datový model a editor** (v5.10.0): `phase` a `room` u zařízení, `label`
+      a `note` u okruhu, rychlé zadání (jeden řádek = jedno zařízení),
+      kontrola mezer v dokumentaci
+- [ ] **Štítek na dvířka** (v5.11.0): pásek v měřítku 17,5 mm na pozici
+      a seznam zařízení k tisku
 
 ---
 
@@ -328,7 +349,11 @@ Podklad: `docs/UX-REVIEW-5.7.md` (24 nálezů, render s reálnou konfigurací).
 | 5.7 — UX opravy (E) | 5.7.1 | patch |
 | 5.7 — interakce (F1) | 5.8.0 | minor |
 | 5.7 — horní část (F2) | 5.8.1 | patch |
-| 5.4 — fázová bilance | 5.9.0 | minor |
+| 5.8 — opravy pro dokumentaci | 5.8.2 | patch |
+| 5.8 — legenda a hledání | 5.9.0 | minor |
+| 5.8 — datový model a editor | 5.10.0 | minor |
+| 5.8 — štítek na dvířka | 5.11.0 | minor |
+| 5.4 — fázová bilance | po 5.11.0 | minor |
 | 4 — publikace | 6.0.0 | major (public release) |
 
 > Pozn.: řádky Fází 1–3 jsou původní plán, ne to, co se skutečně vydalo —
