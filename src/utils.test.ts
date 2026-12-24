@@ -11,6 +11,10 @@ import {
   loadBand,
   wrappedRailSize,
   sumCircuitPhases,
+  boardItems,
+  foldText,
+  matchesQuery,
+  entityAreaName,
   RAIL_GAP,
   MIN_POSITION_WIDTH,
   slotTimeMs,
@@ -980,5 +984,69 @@ describe('sumCircuitPhases', () => {
   });
   it('gives up with no circuits', () => {
     expect(sumCircuitPhases([], read)).toBeNull();
+  });
+});
+
+describe('boardItems', () => {
+  it('lists stand-alone devices before strips and keeps the strip name', () => {
+    const items = boardItems([
+      { name: 'Strip', channels: [{ name: '01 - PC', power: 's.pc' }] },
+      { name: 'Cinema', power: 's.cinema' },
+    ], false);
+    expect(items.map(i => [i.name, i.group])).toEqual([['Cinema', undefined], ['01 - PC', 'Strip']]);
+  });
+  it('reads a group named L1–L3 as a phase on a 3-phase circuit only', () => {
+    const devices = [{ name: 'L2', channels: [{ name: 'Oven' }] }];
+    expect(boardItems(devices, true)[0]).toMatchObject({ name: 'Oven', phase: 'L2' });
+    expect(boardItems(devices, true)[0].group).toBeUndefined();
+    expect(boardItems(devices, false)[0]).toMatchObject({ name: 'Oven', group: 'L2' });
+  });
+  it('drops entities of a plain-text note', () => {
+    expect(boardItems([{ name: 'Fridge', note: true, power: 's.x' }], false)).toEqual([{ name: 'Fridge' }]);
+  });
+  it('handles a circuit without devices', () => {
+    expect(boardItems(undefined, false)).toEqual([]);
+  });
+});
+
+describe('matchesQuery', () => {
+  it('ignores case and diacritics', () => {
+    expect(foldText('Myčka')).toBe('mycka');
+    expect(matchesQuery('mycka', ['Myčka'])).toBe(true);
+    expect(matchesQuery('MYČKA', ['mycka'])).toBe(true);
+  });
+  it('needs every word, across all texts', () => {
+    expect(matchesQuery('tv bedroom', ['01 - TV', 'Powerstrip', 'Bedroom'])).toBe(true);
+    expect(matchesQuery('tv kitchen', ['01 - TV', 'Powerstrip', 'Bedroom'])).toBe(false);
+  });
+  it('an empty query matches everything', () => {
+    expect(matchesQuery('  ', [undefined])).toBe(true);
+  });
+});
+
+describe('entityAreaName', () => {
+  const reg = {
+    entities: {
+      own: { area_id: 'k', device_id: 'strip' },
+      viaDevice: { area_id: null, device_id: 'strip' },
+      viaParent: { device_id: 'socket' },
+      loop: { device_id: 'a' },
+    },
+    devices: {
+      strip: { area_id: 'b' },
+      socket: { area_id: null, parent_device_id: 'strip' },
+      a: { parent_device_id: 'c' }, c: { parent_device_id: 'a' },
+    },
+    areas: { k: { name: 'Kitchen' }, b: { name: 'Bathroom' } },
+  };
+  it('prefers the entity, then the device, then the parent device', () => {
+    expect(entityAreaName(reg, 'own')).toBe('Kitchen');
+    expect(entityAreaName(reg, 'viaDevice')).toBe('Bathroom');
+    expect(entityAreaName(reg, 'viaParent')).toBe('Bathroom');
+  });
+  it('gives up without an area, a registry or on a loop', () => {
+    expect(entityAreaName(reg, 'loop')).toBeUndefined();
+    expect(entityAreaName(reg, 'missing')).toBeUndefined();
+    expect(entityAreaName({}, 'own')).toBeUndefined();
   });
 });

@@ -904,3 +904,91 @@ export function sumCircuitPhases(
   }
   return out;
 }
+
+// ── Board directory (view: panel, ROADMAP 5.8) ───────────────────────────────
+
+/** One thing documented behind a breaker: a device, or one channel of a
+ *  multi-channel device. No entities at all = documentation only. */
+export interface BoardItem {
+  name: string;
+  /** Multi-channel device (power strip, Shelly 4PM …) the item belongs to */
+  group?: string;
+  /** Phase of a 3-phase circuit */
+  phase?: 'L1' | 'L2' | 'L3';
+  switch?: string;
+  power?: string;
+  current?: string;
+}
+
+interface DeviceLike {
+  name: string; note?: boolean; switch?: string; power?: string; current?: string;
+  channels?: Array<{ name: string; switch?: string; power?: string; current?: string }>;
+}
+
+/**
+ * Flatten a circuit's `devices` into the list the directory shows.
+ *
+ * - Stand-alone devices come first: listed after a strip, one of them reads as
+ *   the strip's last socket.
+ * - On a 3-phase circuit a group named exactly L1/L2/L3 is a phase, not a
+ *   device. That is how phases have been written down so far, as there is no
+ *   field for it.
+ */
+export function boardItems(devices: DeviceLike[] | undefined, threePhase: boolean): BoardItem[] {
+  const single: BoardItem[] = [];
+  const grouped: BoardItem[] = [];
+  for (const d of devices ?? []) {
+    if (!d.channels?.length) {
+      single.push(d.note
+        ? { name: d.name }
+        : { name: d.name, switch: d.switch, power: d.power, current: d.current });
+      continue;
+    }
+    const phase = threePhase && /^L[123]$/i.test(d.name.trim())
+      ? d.name.trim().toUpperCase() as BoardItem['phase'] : undefined;
+    for (const ch of d.channels) {
+      grouped.push({
+        name: ch.name, switch: ch.switch, power: ch.power, current: ch.current,
+        ...(phase ? { phase } : { group: d.name }),
+      });
+    }
+  }
+  return [...single, ...grouped];
+}
+
+/** Lower-case without diacritics, so "mycka" finds "Myčka". */
+export function foldText(s: string): string {
+  return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+/** Every word of the query occurs somewhere in the texts. Empty query matches. */
+export function matchesQuery(query: string, texts: Array<string | undefined>): boolean {
+  const hay = foldText(texts.filter(Boolean).join(' '));
+  return foldText(query).split(/\s+/).filter(Boolean).every(w => hay.includes(w));
+}
+
+/**
+ * Name of the HA area an entity is in: its own area, else its device's, else
+ * the parent device's — one socket of a strip is a child device that usually
+ * has no area of its own.
+ */
+export function entityAreaName(
+  reg: {
+    entities?: Record<string, { area_id?: string | null; device_id?: string | null }>;
+    devices?: Record<string, { area_id?: string | null; parent_device_id?: string | null }>;
+    areas?: Record<string, { name: string }>;
+  },
+  entityId: string | undefined,
+): string | undefined {
+  const ent = entityId ? reg.entities?.[entityId] : undefined;
+  if (!ent) return undefined;
+  let area = ent.area_id;
+  let devId = ent.device_id;
+  // Bounded: a registry loop must not hang the dashboard.
+  for (let i = 0; !area && devId && i < 5; i++) {
+    const dev = reg.devices?.[devId];
+    area = dev?.area_id;
+    devId = dev?.parent_device_id;
+  }
+  return area ? reg.areas?.[area]?.name : undefined;
+}

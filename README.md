@@ -38,7 +38,7 @@ Configured entirely through a built-in GUI editor. No YAML editing required.
 - **"Wait for NT" hint** (opt-in) — during VT, running circuits show the next NT start and the percentage saving
 - **Sparkline power graphs** — time-aligned history graphs on main meter and circuit phase cells
 - **Theming** — built-in dark design, or `follow_theme: true` to adapt to the active HA theme
-- **Panel view** (opt-in) — `view: panel` draws your board: breakers with levers under the cover, DIN energy meters with a display, blanks on unused positions, and an electricity meter with an HDO receiver on top carrying the totals and the tariff. Tap a module for its detail, turn on **compare** to line several graphs up on one axis
+- **Panel view** (opt-in) — `view: panel` draws your board: breakers with levers under the cover, DIN energy meters with a display, blanks on unused positions, and an electricity meter with an HDO receiver on top carrying the totals and the tariff. Below it, a **board directory** lists every breaker with the devices behind it, with search by device and a room filter. Tap a module for its detail, turn on **compare** to line several graphs up on one axis
 - **GUI config editor** — full visual editor with entity searchboxes; no manual YAML required
 
 ---
@@ -139,10 +139,24 @@ power is shown as `2.1k`, from 60 px up the lever marks `I`/`O` appear. On a
 narrow dashboard a long rail wraps into several shorter rows rather than
 squeezing its modules.
 
-Tap a module to expand its detail below the rail: full numbers, a large graph
-and the devices wired behind that breaker. With nothing selected it shows the
-main breaker. Turn on **compare** and tap several modules, and their graphs line
-up side by side on one time axis, with a **shared Y axis** toggle (on by
+Below the board is the **directory**: every breaker with the devices documented
+behind it. A filled dot is a device that is on, grey is off, a small square is
+documentation only (a device with no entities), a dashed amber `?` is not
+responding. The search box above the board finds a device, room or breaker,
+ignoring case and diacritics, and highlights the modules it is on; the room
+buttons do the same for one room. Rooms are the Home Assistant areas of the
+devices' entities, so there is nothing to fill in. The result says *documented
+on 08, 09* on purpose: the card knows only what was written down, so it does not
+replace checking that a circuit is dead.
+
+On a 3-phase circuit, a device group named `L1`, `L2` or `L3` is read as that
+phase, and its channels are listed under it.
+
+Tap a module or a directory entry for its detail: the devices with their
+switches, full numbers and a large graph. Turning a breaker off lists what else
+goes dark before you confirm. Tap the main breaker for its three phases, and
+**All breakers** to get back to the directory. In a detail, turn on **compare**
+and tap more modules, and their graphs line up side by side on one time axis, with a **shared Y axis** toggle (on by
 default) so the curves are actually comparable — that is the difference between
 "both look busy" and "the boiler draws thirty times what the fridge does".
 A 3-phase module shows L1/L2/L3 side by side, also on one shared scale.

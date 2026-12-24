@@ -1,4 +1,4 @@
-export const EP_VERSION = '5.8.2';
+export const EP_VERSION = '5.9.0';
 
 // ── Home Assistant types ────────────────────────────────────────────────────
 
@@ -19,6 +19,11 @@ export interface HomeAssistant {
     data: Record<string, unknown>
   ): Promise<void>;
   callWS<T = unknown>(msg: Record<string, unknown>): Promise<T>;
+  // Registries as the HA frontend exposes them — only the fields the card
+  // reads. Optional: older frontends and test stubs may not have them.
+  entities?: Record<string, { area_id?: string | null; device_id?: string | null }>;
+  devices?: Record<string, { area_id?: string | null; parent_device_id?: string | null }>;
+  areas?: Record<string, { name: string }>;
 }
 
 // ── Card config types ────────────────────────────────────────────────────────

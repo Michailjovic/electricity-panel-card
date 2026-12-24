@@ -5,6 +5,41 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) · Versioning: 
 
 ---
 
+## [5.9.0] — 2026-12-24
+*Karta jako dokumentace rozvaděče (ROADMAP 5.8): legenda, varianta A. Týká se
+`view: panel`, konfigurace se nemění.*
+
+### ➕ Added
+
+- **Legenda rozvaděče pod lištou.** Všechny jističe a zařízení za nimi jsou
+  vidět bez klikání. Značka zařízení: plný bod = zapnuto, šedý = vypnuto,
+  čtvereček = jen zapsané (bez entit), čárkovaný amber = neodpovídá. Jistič bez
+  zapsaných zařízení má čárkovaný okraj.
+- **Hledání a filtr místností nad lištou.** Hledá zařízení, místnost, název
+  i číslo jističe bez ohledu na velikost písmen a diakritiku. Nalezené moduly
+  zvýrazní, ostatní ztlumí. Místnost je oblast z HA (entita → zařízení →
+  nadřazené zařízení), nic se nevyplňuje. Píše „documented on 08, 09": karta ví
+  jen o tom, co je zapsané.
+- **Vypnutí jističe vypíše, co všechno tím zhasne**, dokud čeká na potvrzení.
+- Čisté funkce `boardItems`, `foldText`, `matchesQuery`, `entityAreaName`
+  (+9 testů, celkem 136).
+
+### 🎨 Changed
+
+- **Bez výběru je pod lištou legenda** místo hlavního jističe (rozhodnutí
+  z 5.8.0). Jeho fáze jsou od 5.8.1 v elektroměru; detail s grafy se ukáže
+  klikem na HL.
+- **Detail začíná zařízeními**, měření a graf jsou vedle nich, na úzké kartě
+  pod nimi. Metriky jsou popsané hodnoty místo řádku oddělených čísel. U 3f
+  jističe jsou zařízení ve sloupci své fáze.
+- Skupina zařízení pojmenovaná `L1`/`L2`/`L3` u 3f okruhu se čte jako fáze.
+- **Za vypnutým jističem je nedostupné zařízení „vypnuté", ne `?`.** Bez
+  napájení odpovídat nemůže, není to porucha.
+- „clear selection" nahradilo tlačítko **‹ All breakers**, přepínač compare je
+  v detailu.
+
+---
+
 ## [5.8.2] — 2026-12-24
 *Opravy z rozboru karty jako dokumentace rozvaděče (ROADMAP 5.8). Beze změny
 rozložení a konfigurace.*

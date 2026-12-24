@@ -656,7 +656,7 @@ const PRE_TARIFFS = {
     holiday: { starts: ["02:20", "07:00", "15:20"], offsets: [240, 80, 160] }
   }
 };
-const EP_VERSION = "5.8.2";
+const EP_VERSION = "5.9.0";
 function slotTimeMs(base, hm) {
   const [h2, m2] = hm.split(":").map(Number);
   const d2 = new Date(base);
@@ -1028,6 +1028,48 @@ function sumCircuitPhases(circuits, read) {
     }
   }
   return out;
+}
+function boardItems(devices, threePhase) {
+  var _a2;
+  const single = [];
+  const grouped = [];
+  for (const d2 of devices ?? []) {
+    if (!((_a2 = d2.channels) == null ? void 0 : _a2.length)) {
+      single.push(d2.note ? { name: d2.name } : { name: d2.name, switch: d2.switch, power: d2.power, current: d2.current });
+      continue;
+    }
+    const phase = threePhase && /^L[123]$/i.test(d2.name.trim()) ? d2.name.trim().toUpperCase() : void 0;
+    for (const ch of d2.channels) {
+      grouped.push({
+        name: ch.name,
+        switch: ch.switch,
+        power: ch.power,
+        current: ch.current,
+        ...phase ? { phase } : { group: d2.name }
+      });
+    }
+  }
+  return [...single, ...grouped];
+}
+function foldText(s2) {
+  return s2.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+function matchesQuery(query, texts) {
+  const hay = foldText(texts.filter(Boolean).join(" "));
+  return foldText(query).split(/\s+/).filter(Boolean).every((w2) => hay.includes(w2));
+}
+function entityAreaName(reg, entityId) {
+  var _a2, _b, _c, _d;
+  const ent = entityId ? (_a2 = reg.entities) == null ? void 0 : _a2[entityId] : void 0;
+  if (!ent) return void 0;
+  let area = ent.area_id;
+  let devId = ent.device_id;
+  for (let i2 = 0; !area && devId && i2 < 5; i2++) {
+    const dev = (_b = reg.devices) == null ? void 0 : _b[devId];
+    area = dev == null ? void 0 : dev.area_id;
+    devId = dev == null ? void 0 : dev.parent_device_id;
+  }
+  return area ? (_d = (_c = reg.areas) == null ? void 0 : _c[area]) == null ? void 0 : _d.name : void 0;
 }
 var __defProp$1 = Object.defineProperty;
 var __getOwnPropDesc$1 = Object.getOwnPropertyDescriptor;
@@ -2093,17 +2135,32 @@ const STRINGS = {
   hdo_receiver: "HDO receiver",
   relay_closed: "relay closed",
   relay_open: "relay open",
-  panel_hint_pick: "Tap a module for its detail and graph.",
-  panel_hint_compare: "Tap more modules to line their graphs up on one time axis.",
+  panel_hint_compare: "Tap modules to line their graphs up on one time axis.",
   shared_axis: "shared Y axis",
-  clear_selection: "clear selection ({n})",
   compare: "compare",
   cancel: "Cancel",
-  panel_hint_default: "Main breaker shown. Tap a module for its own detail.",
-  devices_behind: "Devices behind this breaker",
-  no_devices: "No devices listed for this breaker in the config.",
-  of_rating: "of {max} A",
-  load_pct: "{pct} % load",
+  // view: panel — board directory (ROADMAP 5.8)
+  all_breakers: "All breakers",
+  find_placeholder: "Find a device or room…",
+  find_label: "Find a device or room",
+  rooms: "Rooms",
+  dir_count: "devices: {d} · breakers: {b}",
+  found_on: "documented on",
+  found_none: "not documented",
+  nothing_documented: "Nothing documented yet",
+  nothing_documented_long: "Nothing documented behind this breaker. Add its devices in the card editor.",
+  cuts_power: "This cuts power to",
+  cuts_unknown: "Nothing is documented behind this breaker, so the card cannot say what this cuts.",
+  other_devices: "Phase not given",
+  state_on: "on",
+  state_off: "off",
+  stat_now: "Now",
+  stat_current: "Current",
+  stat_phase_max: "Highest phase",
+  stat_cost: "Cost today",
+  stat_load: "Load",
+  stat_phase: "Phase",
+  load_of: "{pct} % of {max} A",
   phases_shared_scale: "All three graphs share one scale, so they compare directly."
 };
 function localize(key, vars) {
@@ -2144,6 +2201,8 @@ let ElectricityPanelCard = class extends i {
     this._panelPick = [];
     this._panelSharedY = true;
     this._panelCompare = false;
+    this._find = "";
+    this._findRoom = "";
     this._pendingSwitch = null;
     this._boardInner = 0;
     this._trackedIds = [];
@@ -2170,7 +2229,8 @@ let ElectricityPanelCard = class extends i {
       this.requestUpdate("hass", old);
       return;
     }
-    if (this._trackedIds.length && this._trackedIds.some((id) => value.states[id] !== old.states[id])) {
+    if (this._trackedIds.length && (this._trackedIds.some((id) => value.states[id] !== old.states[id]) || // Rooms in the board directory come from the registries.
+    this._isPanelView() && (value.entities !== old.entities || value.devices !== old.devices || value.areas !== old.areas))) {
       this.requestUpdate("hass", old);
     }
   }
@@ -3696,8 +3756,9 @@ let ElectricityPanelCard = class extends i {
     `;
   }
   // ── Render: device ─────────────────────────────────────────────────────────
-  _renderDevice(d2) {
+  _renderDevice(d2, panel) {
     var _a2;
+    const rowOpts = (x2) => panel ? { panel: true, cut: panel.cut, room: panel.rooms ? this._roomLabel(x2) : void 0 } : {};
     if (d2.note) {
       return b`
         <div class="device-row note-row">
@@ -3711,7 +3772,7 @@ let ElectricityPanelCard = class extends i {
       const chTotalA = d2.channels.reduce((s2, ch) => s2 + this._num(ch.current), 0);
       const measured = d2.channels.filter((ch) => ch.power);
       const sum = moduleReadout(chTotalW, "l", {
-        switchOff: false,
+        switchOff: !!(panel == null ? void 0 : panel.cut),
         noData: measured.length > 0 && measured.every((ch) => !this._isAvail(ch.power))
       });
       const hasAmps = d2.channels.some((ch) => this._isAvail(ch.current));
@@ -3721,15 +3782,15 @@ let ElectricityPanelCard = class extends i {
             <span>${d2.name}</span>
             ${measured.length ? b`<span class="ch-sum ${sum.tone}">${sum.text}${hasAmps ? b` · ${chTotalA.toFixed(1)} A` : A}</span>` : A}
           </div>
-          ${d2.channels.map((ch) => this._renderChannel(ch))}
+          ${d2.channels.map((ch) => this._renderDeviceRow(
+        ch,
+        true,
+        rowOpts(ch)
+      ))}
         </div>
       `;
     }
-    return this._renderDeviceRow(d2);
-  }
-  // ── Render: channel ────────────────────────────────────────────────────────
-  _renderChannel(ch) {
-    return this._renderDeviceRow(ch, true);
+    return this._renderDeviceRow(d2, false, rowOpts(d2));
   }
   /**
    * One row for a device or a channel, in the same vocabulary as a module's
@@ -3738,20 +3799,22 @@ let ElectricityPanelCard = class extends i {
    * one that was switched off — grey dot and a working toggle — and a measured
    * device at 0 W looked like one with no sensor at all.
    */
-  _renderDeviceRow(d2, channel = false) {
+  _renderDeviceRow(d2, channel = false, opts = {}) {
     const isOn = this._isOn(d2.switch);
     const current = this._num(d2.current);
     const noData = this._anyUnavail([d2.switch, d2.power]);
     const ro = moduleReadout(this._watts(d2.power), "l", {
-      switchOff: this._state(d2.switch) === "off",
+      // Behind a breaker that is off a smart plug has no power to answer
+      // with — that is expected, not a fault.
+      switchOff: this._state(d2.switch) === "off" || !!opts.cut && noData,
       noData
     });
     const nodata = ro.tone === "nodata";
     const text = d2.power || nodata ? ro.text : "";
     return b`
       <div class="device-row ${channel ? "channel" : ""} ${nodata ? "nodata" : ""}">
-        <div class="status-dot sm ${nodata ? "nodata" : isOn ? "on" : d2.switch ? "off" : "none"}"></div>
-        <span class="device-name">${d2.name}</span>
+        <div class="status-dot sm ${nodata ? "nodata" : isOn ? "on" : d2.switch ? "off" : !opts.panel ? "none" : d2.power ? "on" : "doc"}"></div>
+        <span class="device-name">${d2.name}${opts.room ? b`<small>${opts.room}</small>` : A}</span>
         <span class="device-metrics ${ro.tone}" title=${nodata ? this._t("not_responding") : A}>
           ${text}${current > 0 && !nodata ? b`${text ? " · " : ""}${current.toFixed(1)} A` : A}
         </span>
@@ -4012,6 +4075,7 @@ let ElectricityPanelCard = class extends i {
     const picked = this._panelPick.includes(m2.id);
     const off = m2.hasSwitch && !m2.isOn;
     const meter = m2.kind === "meter";
+    const found = this._searching() ? this._moduleFound(m2) ? "hit" : "miss" : "";
     let ctrl;
     let dy = 0;
     if (meter) {
@@ -4059,7 +4123,7 @@ let ElectricityPanelCard = class extends i {
           </div>
           ${amps > 0 ? b`<div class="xt xt-w2">${amps.toFixed(1)} A</div>` : A}` : b`<div class="xt xt-w ${ro.tone}">${ro.text}${n3 === 3 && lod !== "s" && ro.tone !== "nodata" ? b` <span class="a3">· ${ampsTxt}</span>` : A}</div>`;
     return b`
-      <div class="xm ${off ? "off" : "on"} ${picked ? "pick" : ""} ${m2.noData ? "nodata" : ""} lod-${lod}"
+      <div class="xm ${off ? "off" : "on"} ${picked ? "pick" : ""} ${found} ${m2.noData ? "nodata" : ""} lod-${lod}"
         data-id=${m2.id}
         role="button" tabindex="0"
         aria-pressed=${picked ? "true" : "false"}
@@ -4314,10 +4378,12 @@ let ElectricityPanelCard = class extends i {
       </div>`;
   }
   // ── panel detail ───────────────────────────────────────────────────────────
-  _renderPanelTools(showingDefault) {
+  _renderPanelTools() {
     const n3 = this._panelPick.length;
     return b`
       <div class="g-bar">
+        <button class="g-btn" @click=${() => this._showDirectory()}>‹ ${this._t("all_breakers")}</button>
+        <span class="g-spacer"></span>
         ${this._renderSparkWindowSwitch(true)}
         <button class="g-chk ${this._panelCompare ? "on" : ""}" role="switch"
           aria-checked=${this._panelCompare ? "true" : "false"}
@@ -4332,64 +4398,197 @@ let ElectricityPanelCard = class extends i {
     }}>
             <span class="box"></span>${this._t("shared_axis")}
           </button>` : A}
-        <span class="g-spacer"></span>
-        ${showingDefault ? b`<span class="g-hint">${this._t("panel_hint_default")}</span>` : A}
-        ${n3 ? b`
-          <button class="g-btn" @click=${() => {
-      this._panelPick = [];
-      this._cancelPendingSwitch();
-    }}>
-            ${this._t("clear_selection", { n: String(n3) })}
-          </button>` : A}
       </div>`;
   }
   _renderPanelDetail(mods) {
     const picked = this._panelPick.map((id) => mods.find((m2) => m2.id === id)).filter(Boolean);
-    const main = mods.find((m2) => m2.id === EP_MAIN_ID);
-    const showingDefault = picked.length === 0 && !!main;
-    let body;
-    if (picked.length === 0) {
-      body = main ? this._renderPanelSingle(main) : b`<div class="rd-hint">
-            ${this._t("panel_hint_pick")}<br>${this._t("panel_hint_compare")}
-          </div>`;
-    } else if (picked.length === 1) {
-      body = this._renderPanelSingle(picked[0]);
-    } else {
-      body = this._renderPanelCompare(picked);
-    }
-    return b`<div class="rail-detail">${this._renderPanelTools(showingDefault)}${body}</div>`;
+    if (!picked.length && !this._panelCompare) return this._renderDirectory(mods);
+    return b`<div class="rail-detail">
+      ${this._renderPanelTools()}
+      ${picked.length === 0 ? b`<div class="rd-hint">${this._t("panel_hint_compare")}</div>` : picked.length === 1 ? this._renderPanelSingle(picked[0]) : this._renderPanelCompare(picked)}
+    </div>`;
   }
+  // ── view: panel — board directory ──────────────────────────────────────────
+  _showDirectory() {
+    this._panelPick = [];
+    this._panelCompare = false;
+    this._cancelPendingSwitch();
+  }
+  _setFind(text, room = "") {
+    this._find = text;
+    this._findRoom = room;
+    this._showDirectory();
+  }
+  _searching() {
+    return !!this._findRoom || !!this._find.trim();
+  }
+  _items(m2) {
+    var _a2;
+    return boardItems((_a2 = m2.circuit) == null ? void 0 : _a2.devices, m2.width === 3);
+  }
+  _itemRoom(d2) {
+    for (const id of [d2.power, d2.switch, d2.current]) {
+      const room = entityAreaName(this._hass, id);
+      if (room) return room;
+    }
+    return void 0;
+  }
+  /** Room to print next to a device — left out when the name already says it
+   *  ("Dehumidifier Bedroom" does not need "Bedroom" beside it). */
+  _roomLabel(d2) {
+    const room = this._itemRoom(d2);
+    return room && !matchesQuery(room, [d2.name]) ? room : void 0;
+  }
+  /** The one room all located devices of a breaker share, if there is one. */
+  _onlyRoom(items) {
+    const rooms = new Set(items.map((d2) => this._itemRoom(d2)).filter(Boolean));
+    return rooms.size === 1 ? [...rooms][0] : void 0;
+  }
+  _itemFound(d2) {
+    const room = this._itemRoom(d2);
+    return this._findRoom ? room === this._findRoom : matchesQuery(this._find, [d2.name, d2.group, room]);
+  }
+  /** The breaker's own number or name matches (text search only). */
+  _nameFound(m2) {
+    return !this._findRoom && matchesQuery(this._find, [m2.position, m2.name]);
+  }
+  _moduleFound(m2) {
+    return !!m2.circuit && (this._nameFound(m2) || this._items(m2).some((d2) => this._itemFound(d2)));
+  }
+  /** Display name in the directory — the socket number and the brand prefix
+   *  matter in the detail, here they only push the name out of sight. */
+  _shortName(name) {
+    return name.replace(/^\d+\s*-\s*/, "").replace(/^Shelly\s+(?=\S)/, "");
+  }
+  /** Search box and room filter. Above the board, because the modules are
+   *  what it highlights. */
+  _renderFinder(mods) {
+    const breakers = mods.filter((m2) => m2.circuit);
+    if (!breakers.length) return A;
+    const items = breakers.flatMap((m2) => this._items(m2));
+    const rooms = [...new Set(items.map((d2) => this._itemRoom(d2)).filter(Boolean))].sort((a2, b2) => a2.localeCompare(b2));
+    const hits = this._searching() ? breakers.filter((m2) => this._moduleFound(m2)) : [];
+    return b`
+      <div class="fi">
+        <label class="fi-box">
+          <span class="fi-ic" aria-hidden="true"></span>
+          <input type="search" .value=${this._find} placeholder=${this._t("find_placeholder")}
+            aria-label=${this._t("find_label")} autocomplete="off" spellcheck="false"
+            @input=${(e2) => this._setFind(e2.target.value)}>
+        </label>
+        ${rooms.length > 1 ? b`
+          <div class="fi-rooms" role="group" aria-label=${this._t("rooms")}>
+            ${rooms.map((room) => {
+      const on = room === this._findRoom;
+      return b`<button class="fi-room ${on ? "on" : ""}" aria-pressed=${on ? "true" : "false"}
+                @click=${() => this._setFind("", on ? "" : room)}>${room}</button>`;
+    })}
+          </div>` : A}
+        <span class="fi-res" aria-live="polite">${!this._searching() ? this._t("dir_count", { d: String(items.length), b: String(breakers.length) }) : hits.length ? b`${this._t("found_on")} <b>${hits.map((m2) => m2.position || m2.name).join(", ")}</b>` : this._t("found_none")}</span>
+      </div>`;
+  }
+  _renderDirectory(mods) {
+    const breakers = mods.filter((m2) => m2.circuit);
+    const shown = this._searching() ? breakers.filter((m2) => this._moduleFound(m2)) : breakers;
+    if (!shown.length) return A;
+    return b`<div class="rail-detail dir">${shown.map((m2) => this._renderDirCard(m2))}</div>`;
+  }
+  _renderDirCard(m2) {
+    const items = this._items(m2);
+    const onlyRoom = this._onlyRoom(items);
+    const perRow = !onlyRoom;
+    const dimOthers = this._searching() && !this._nameFound(m2);
+    const ro = moduleReadout(m2.watts, "l", m2);
+    const row = (d2) => this._renderDirItem(
+      d2,
+      m2.switchOff,
+      perRow ? this._roomLabel(d2) : void 0,
+      dimOthers && !this._itemFound(d2)
+    );
+    const list = (ds) => ds.map((d2, i2) => {
+      var _a2;
+      return b`${d2.group && d2.group !== ((_a2 = ds[i2 - 1]) == null ? void 0 : _a2.group) ? b`<div class="di-g">${d2.group}</div>` : A}${row(d2)}`;
+    });
+    const phases = ["L1", "L2", "L3"].filter((p2) => items.some((d2) => d2.phase === p2));
+    return b`
+      <section class="dc ${items.length ? "" : "empty"}">
+        <button class="dc-h" @click=${() => this._panelTogglePick(m2.id)}>
+          ${m2.position ? b`<span class="rd-num">${m2.position}</span>` : A}
+          <span class="dc-n">${m2.name}${onlyRoom ? b`<small>${onlyRoom}</small>` : A}</span>
+          <span class="di-w ${ro.tone}">${ro.text}</span>
+        </button>
+        ${items.length ? A : b`<div class="dc-e">${this._t("nothing_documented")}</div>`}
+        ${list(items.filter((d2) => !d2.phase))}
+        ${phases.map((p2) => b`
+          <div class="dc-p"><b class=${p2.toLowerCase()}>${p2}</b><div>${list(items.filter((d2) => d2.phase === p2))}</div></div>`)}
+      </section>`;
+  }
+  /** One line of the directory: a status mark, the name, the reading.
+   *  Filled dot = on, grey = off, small square = documentation only (no
+   *  entities), dashed amber = not responding. */
+  _renderDirItem(d2, cut, room, dim) {
+    const live = !!(d2.switch || d2.power);
+    const off = this._state(d2.switch) === "off";
+    const noData = live && this._anyUnavail([d2.switch, d2.power]);
+    const ro = moduleReadout(this._watts(d2.power), "l", { switchOff: off || cut && noData, noData });
+    const mark = !live ? "doc" : ro.tone === "nodata" ? "nodata" : ro.tone === "off" ? "off" : "on";
+    const text = !live ? "" : ro.tone === "off" ? this._t("state_off") : d2.power || ro.tone === "nodata" ? ro.text : this._t("state_on");
+    return b`
+      <div class="di ${dim ? "dim" : ""}">
+        <i class="di-m ${mark}"></i>
+        <span class="di-n" title=${d2.name}>${this._shortName(d2.name)}</span>
+        ${room ? b`<span class="di-r">${room}</span>` : A}
+        <span class="di-w ${ro.tone}" title=${ro.tone === "nodata" ? this._t("not_responding") : A}>${text}</span>
+      </div>`;
+  }
+  // ── view: panel — detail of one module ─────────────────────────────────────
   _renderPanelSingle(m2) {
     const c2 = m2.circuit;
+    const mm = this._config.main_meter;
     const three = m2.width === 3;
-    const energy = c2 ? this._kwh(c2.energy) : this._config.main_meter ? this._kwh(this._config.main_meter.energy_today) : 0;
-    const costRate = c2 ? c2.phases === 3 && !c2.power ? this._calcDailyCost(c2.energy, c2.power_l1, c2.power_l2, c2.power_l3) : this._calcDailyCost(c2.energy, c2.power) : this._config.main_meter ? this._calcDailyCost(
-      this._config.main_meter.energy_today,
-      this._config.main_meter.power_l1,
-      this._config.main_meter.power_l2,
-      this._config.main_meter.power_l3
-    ) : "";
+    const hint = this._ntHint(m2.watts);
+    const onlyRoom = this._onlyRoom(this._items(m2));
+    const energy = this._kwh(c2 ? c2.energy : mm == null ? void 0 : mm.energy_today);
+    const src = c2 ?? mm;
+    const cost = !src ? "" : c2 && (c2.phases !== 3 || c2.power) ? this._calcDailyCost(c2.energy, c2.power) : this._calcDailyCost(c2 ? c2.energy : mm == null ? void 0 : mm.energy_today, src.power_l1, src.power_l2, src.power_l3);
+    const now = moduleReadout(m2.watts, "l", m2);
+    const stat = (label, value, cls = "") => b`<div><span>${this._t(label)}</span><b class=${cls}>${value}</b></div>`;
+    const stats = b`
+      <div class="st">
+        ${stat("stat_now", now.text, now.tone)}
+        ${m2.amps > 0 ? stat(three ? "stat_phase_max" : "stat_current", `${m2.amps.toFixed(1)} A`) : A}
+        ${energy > 0 ? stat("today", `${energy.toFixed(2)} kWh`) : A}
+        ${cost ? stat("stat_cost", cost) : A}
+        ${/* A meter has no rating, so "x % of 63 A" would be invented. */
+    m2.kind === "meter" ? A : stat("stat_load", this._t("load_of", { pct: m2.pct.toFixed(0), max: String(m2.maxA) }))}
+        ${(c2 == null ? void 0 : c2.phase) && !three ? stat("stat_phase", c2.phase) : A}
+      </div>
+      ${hint ? b`<div class="nt-hint"><ha-icon icon="mdi:clock-fast"></ha-icon>${hint}</div>` : A}`;
     return b`
       <div class="rd-head">
         ${m2.position ? b`<span class="rd-num">${m2.position}</span>` : A}
-        <span class="rd-name">${m2.name}</span>
+        <span class="rd-name">${m2.name}${onlyRoom ? b`<small>${onlyRoom}</small>` : A}</span>
         ${three ? b`<span class="badge badge-phase">3φ</span>` : A}
         ${m2.critical ? b`<ha-icon icon="mdi:lock" class="lock-icon"></ha-icon>` : m2.hasSwitch && c2 ? this._switchCtl(c2.switch, c2.name) : A}
       </div>
-      <div class="rd-val">${this._fmtW(m2.watts)}</div>
-      <div class="rd-meta">${this._metricRow([
-      m2.amps > 0 ? `${m2.amps.toFixed(1)} A` : null,
-      energy > 0 ? `${energy.toFixed(2)} kWh` : null,
-      costRate ? b`<span class="cost-rate">${costRate}</span>` : null,
-      // A meter has no rating, so "x % load of 63 A" would be invented.
-      m2.kind === "meter" ? null : `${this._t("load_pct", { pct: m2.pct.toFixed(0) })} ${this._t("of_rating", { max: String(m2.maxA) })}`
-    ])}</div>
-      ${(() => {
-      const hint = this._ntHint(m2.watts);
-      return hint ? b`<div class="nt-hint"><ha-icon icon="mdi:clock-fast"></ha-icon>${hint}</div>` : A;
-    })()}
-      ${three ? this._renderPanelPhases(m2) : b`<div class="rd-graph">${this._renderSparkline(m2.sparkId)}</div>`}
-      ${this._renderPanelDevices(m2)}`;
+      ${this._renderCutNote(m2)}
+      ${three ? b`
+        ${stats}
+        ${this._renderPanelPhases(m2)}
+        ${c2 ? this._renderPanelDevices(m2) : A}` : b`
+        <div class="rd-two">
+          <div>${this._renderPanelDevices(m2)}</div>
+          <div>${stats}<div class="rd-graph">${this._renderSparkline(m2.sparkId)}</div></div>
+        </div>`}`;
+  }
+  /** What else goes dark — shown while "Turn off" of this breaker waits for
+   *  confirmation. */
+  _renderCutNote(m2) {
+    var _a2;
+    const sw = (_a2 = m2.circuit) == null ? void 0 : _a2.switch;
+    if (!sw || this._pendingSwitch !== sw || !this._isOn(sw)) return A;
+    const names = this._items(m2).map((d2) => this._shortName(d2.name));
+    return b`<div class="rd-cut" role="status">${names.length ? b`${this._t("cuts_power")} <b>${names.join(", ")}</b>.` : this._t("cuts_unknown")}</div>`;
   }
   /**
    * L1/L2/L3 side by side for any 3-phase module, including the main breaker.
@@ -4543,21 +4742,30 @@ let ElectricityPanelCard = class extends i {
   _renderPanelDevices(m2) {
     var _a2;
     const all = ((_a2 = m2.circuit) == null ? void 0 : _a2.devices) ?? [];
+    if (!all.length) {
+      return b`<div class="dev-empty">${this._t("nothing_documented_long")}</div>`;
+    }
+    const cut = m2.switchOff;
+    const items = this._items(m2);
+    const byPhase = items.some((d2) => d2.phase);
+    const rooms = !this._onlyRoom(items);
     const isGroup = (d2) => {
       var _a3;
       return (((_a3 = d2.channels) == null ? void 0 : _a3.length) ?? 0) > 0;
     };
-    const devices = [...all.filter((d2) => !isGroup(d2)), ...all.filter(isGroup)];
-    if (!devices.length) {
-      return b`<div class="dev-empty">${this._t("no_devices")}</div>`;
-    }
+    const rest = byPhase ? all.filter((d2) => !(isGroup(d2) && /^L[123]$/i.test(d2.name.trim()))) : all;
+    const list = [...rest.filter((d2) => !isGroup(d2)), ...rest.filter(isGroup)];
     return b`
-      <div class="dev-wrap">
-        <div class="dev-title">${this._t("devices_behind")}</div>
-        <div class="devices-list" style="margin-top:0;padding-top:0;border-top:none">
-          ${devices.map((d2) => this._renderDevice(d2))}
+      ${byPhase ? b`
+        <div class="ph3-grid dev-ph">
+          ${["L1", "L2", "L3"].map((p2) => b`
+            <div>
+              <div class="dev-phl ${p2.toLowerCase()}">${p2}</div>
+              ${items.filter((d2) => d2.phase === p2).map((d2) => this._renderDeviceRow(d2, false, { panel: true, cut, room: rooms ? this._roomLabel(d2) : void 0 }))}
+            </div>`)}
         </div>
-      </div>`;
+        ${list.length ? b`<div class="dev-phl">${this._t("other_devices")}</div>` : A}` : A}
+      ${list.length ? b`<div class="dev-list">${list.map((d2) => this._renderDevice(d2, { cut, rooms }))}</div>` : A}`;
   }
   // ── Main render ────────────────────────────────────────────────────────────
   render() {
@@ -4596,7 +4804,7 @@ let ElectricityPanelCard = class extends i {
   }
   /**
    * Order in panel view: meter cabinet (totals + tariff) → day timeline →
-   * board → detail → schedule.
+   * search → board → directory or detail → schedule.
    *
    * "Is it cheap right now" and "what is drawing" are the two glance-level
    * questions, so they sit at the top; the schedule table and the costs tab
@@ -4609,6 +4817,7 @@ let ElectricityPanelCard = class extends i {
     return b`
       ${this._renderMeterRow(mods)}
       ${this._hdoView() ? A : this._renderDayTimeline()}
+      ${this._renderFinder(mods)}
       ${this._renderBoard(mods)}
       ${this._renderPanelDetail(mods)}
       ${this._renderHdoSchedule()}`;
@@ -5049,7 +5258,7 @@ ElectricityPanelCard.styles = i$3`
       padding: 7px 10px 8px; font-variant-numeric: tabular-nums; box-shadow: inset 0 1px 3px rgba(0,0,0,.35); }
     .em-big { font-size: var(--ep-fs-hero); font-weight: 600; letter-spacing: -0.6px; line-height: 1.1; }
     .em-sub { font-size: var(--ep-fs-meta); margin-top: 3px; opacity: .85; }
-    .em-sub .metric-sep, .rx-sub .metric-sep, .rd-meta .metric-sep { color: inherit; opacity: .6; margin: 0 5px; }
+    .em-sub .metric-sep, .rx-sub .metric-sep { color: inherit; opacity: .6; margin: 0 5px; }
     .rx-badge { margin-left: auto; font-size: 9px; font-weight: 600; padding: 1px 6px;
       border-radius: var(--ep-r-pill); background: var(--ep-badge-bg); color: var(--ep-badge-fg); }
     .rx-main { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; margin-top: 2px; }
@@ -5214,16 +5423,11 @@ ElectricityPanelCard.styles = i$3`
       font-variant-numeric: tabular-nums; }
     .rd-name { font-size: var(--ep-fs-body); font-weight: 500; flex: 1; color: var(--ep-text);
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .rd-val { font-size: var(--ep-fs-hero); font-weight: 600; letter-spacing: -0.6px;
-      color: var(--ep-text); line-height: 1; font-variant-numeric: tabular-nums; }
-    .rd-meta { font-size: var(--ep-fs-meta); color: var(--ep-text-dim); margin-top: 4px;
-      font-variant-numeric: tabular-nums; }
     .rd-graph { margin-top: 8px; }
     .rd-graph .sparkline-wrap { height: 74px; }
 
     .g-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
     .g-spacer { flex: 1; }
-    .g-hint { font-size: var(--ep-fs-micro); color: var(--ep-text-dim); }
     /* potvrzení přepnutí přímo v kartě (view: panel) */
     .sw-ask { display: inline-flex; gap: 6px; flex-shrink: 0; }
     .sw-ask button { font: inherit; font-size: var(--ep-fs-meta); font-weight: 500; padding: 4px 10px;
@@ -5297,11 +5501,92 @@ ElectricityPanelCard.styles = i$3`
     .cmp-plain .sparkline-wrap { height: 48px; margin-top: 0; }
 
     /* ── zařízení za jističem ── */
-    .dev-wrap { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--ep-border); }
-    .dev-title { font-size: var(--ep-fs-micro); text-transform: uppercase; letter-spacing: .9px;
-      font-weight: 600; color: var(--ep-text-dim); margin-bottom: 6px; }
-    .dev-empty { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--ep-border);
-      font-size: var(--ep-fs-micro); color: var(--ep-text-dim); text-align: center; }
+    .dev-list .device-row, .dev-ph .device-row { min-height: 34px; }
+    .dev-list .device-group-label { padding-left: 0; }
+    .dev-list .device-row.channel { padding-left: 0; }
+    .status-dot.doc { background: transparent; border: 1.5px solid var(--ep-neutral); border-radius: 1.5px; }
+    .device-name small, .rd-name small { font-size: var(--ep-fs-micro); color: var(--ep-text-dim); margin-left: 8px; }
+    .dev-ph { margin-top: 12px; }
+    .dev-phl { font-size: var(--ep-fs-micro); font-weight: 700; color: var(--ep-text-dim); margin-top: 8px; }
+    .dev-ph .dev-phl { margin-top: 0; }
+    .dev-phl.l1, .dc-p b.l1 { color: var(--ep-l1); } .dev-phl.l2, .dc-p b.l2 { color: var(--ep-l2); }
+    .dev-phl.l3, .dc-p b.l3 { color: var(--ep-l3); }
+    .dev-empty { padding: 12px 0; font-size: var(--ep-fs-meta); line-height: 1.5; color: var(--ep-text-dim); }
+
+    /* ── detail jednoho jističe: zařízení vlevo, měření vpravo ── */
+    .rd-two { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 24px; }
+    .st { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px 12px; }
+    .st span { display: block; font-size: var(--ep-fs-micro); color: var(--ep-text-dim); }
+    .st b { font-size: var(--ep-fs-sub); font-weight: 600; color: var(--ep-text); white-space: nowrap;
+      font-variant-numeric: tabular-nums; }
+    .st b.nodata { color: var(--warning-color, #f59e0b); } .st b.off, .st b.idle { color: var(--ep-text-dim); }
+    .st + .ph3-grid { margin-top: 12px; }
+    .rd-cut { margin-bottom: 10px; padding: 8px 12px; border: 1px solid var(--warning-color, #f59e0b);
+      border-radius: var(--ep-r-sm); font-size: var(--ep-fs-meta); line-height: 1.5; color: var(--ep-text); }
+
+    /* ── hledání nad lištou ── */
+    .fi, .fi * { box-sizing: border-box; }
+    .fi { display: flex; align-items: center; gap: 6px; margin-bottom: 12px; }
+    .fi-box { display: flex; align-items: center; gap: 10px; flex: 0 1 240px; height: 34px; padding: 0 10px;
+      border: 1px solid var(--ep-border2); border-radius: var(--ep-r-sm); background: var(--ep-bg); cursor: text; }
+    .fi-box:focus-within { border-color: var(--ep-accent); }
+    .fi-box input { all: unset; flex: 1; min-width: 0; font-size: var(--ep-fs-body); color: var(--ep-text); }
+    .fi-box input::placeholder { color: var(--ep-text-dim); }
+    .fi-ic { width: 10px; height: 10px; border: 1.5px solid var(--ep-text-dim); border-radius: 50%;
+      position: relative; flex-shrink: 0; }
+    .fi-ic::after { content: ''; position: absolute; width: 5px; height: 1.5px; background: var(--ep-text-dim);
+      right: -5px; bottom: -2px; transform: rotate(45deg); }
+    .fi-rooms { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
+    .fi-room { font: inherit; font-size: var(--ep-fs-micro); height: 34px; padding: 0 10px; flex-shrink: 0;
+      white-space: nowrap; border: 1px solid var(--ep-border2); border-radius: var(--ep-r-sm);
+      background: transparent; color: var(--ep-text-mid); cursor: pointer; }
+    .fi-room:hover, .fi-room.on { background: var(--ep-accent-bg); color: var(--ep-accent); }
+    .fi-room.on { border-color: var(--ep-accent); }
+    .fi-room:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: -2px; }
+    .fi-res { margin-left: auto; font-size: var(--ep-fs-micro); color: var(--ep-text-dim); text-align: right; flex-shrink: 0; }
+    .fi-res b { font-size: var(--ep-fs-body); color: var(--ep-text); font-variant-numeric: tabular-nums; }
+    .xm.miss { opacity: .3; }
+    .xm.hit { outline: 2px solid var(--ep-accent); outline-offset: 1px; }
+
+    /* ── legenda rozvaděče ──
+       Sloupce, ne mřížka: karty jsou různě vysoké a čtou se shora dolů
+       v pořadí pozic. */
+    .rail-detail.dir { columns: 230px; column-gap: 10px; }
+    .dc { break-inside: avoid; margin-bottom: 10px; padding: 4px 10px 8px; background: var(--ep-surface);
+      border: 1px solid var(--ep-border); border-radius: var(--ep-r-md); }
+    .dc.empty { background: transparent; border: 1px dashed var(--ep-border2); }
+    .dc-h { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%;
+      min-height: 36px; cursor: pointer; }
+    .dc-h:focus-visible { outline: 2px solid var(--ep-accent); border-radius: var(--ep-r-sm); }
+    .dc-h:hover .dc-n { color: var(--ep-accent); }
+    .dc-n { flex: 1; min-width: 0; font-size: var(--ep-fs-body); font-weight: 600; line-height: 1.25; color: var(--ep-text); }
+    .dc-n small { display: block; font-size: var(--ep-fs-micro); font-weight: 400; color: var(--ep-text-dim); }
+    .dc-e { font-size: var(--ep-fs-meta); color: var(--ep-text-dim); }
+    .dc-p { display: grid; grid-template-columns: 22px minmax(0, 1fr); padding: 3px 0; border-top: 1px solid var(--ep-border); }
+    .dc-h + .dc-p { border-top: none; }
+    .dc-p b { font-size: var(--ep-fs-micro); line-height: 22px; }
+    .di { display: flex; align-items: center; gap: 8px; min-height: 22px; }
+    .di.dim { opacity: .35; }
+    .di-g { font-size: var(--ep-fs-micro); color: var(--ep-text-dim); margin-top: 4px; }
+    .di-m { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+    .di-m.on { background: var(--ep-accent); } .di-m.off { background: var(--ep-text-faint); }
+    .di-m.doc { border: 1.5px solid var(--ep-neutral); border-radius: 1.5px; }
+    .di-m.nodata { border: 1.5px dashed var(--warning-color, #f59e0b); }
+    .di-n { flex: 1; min-width: 0; font-size: var(--ep-fs-body); color: var(--ep-text-mid);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .di-r { font-size: var(--ep-fs-micro); color: var(--ep-text-dim); white-space: nowrap; }
+    .di-w { font-size: var(--ep-fs-meta); color: var(--ep-text-mid); white-space: nowrap; text-align: right;
+      min-width: 34px; font-variant-numeric: tabular-nums; }
+    .di-w.idle, .di-w.off { color: var(--ep-text-dim); }
+    .di-w.nodata { color: var(--warning-color, #f59e0b); font-weight: 700; }
+
+    @container (max-width: 640px) {
+      .fi { flex-wrap: wrap; }
+      .fi-box, .fi-rooms { flex: 1 1 100%; }
+      .fi-box, .fi-room { height: 40px; }
+      .rd-two { grid-template-columns: 1fr; gap: 16px; }
+      .rd-head { flex-wrap: wrap; }
+    }
   `;
 __decorateClass([
   r()
@@ -5333,6 +5618,12 @@ __decorateClass([
 __decorateClass([
   r()
 ], ElectricityPanelCard.prototype, "_panelCompare", 2);
+__decorateClass([
+  r()
+], ElectricityPanelCard.prototype, "_find", 2);
+__decorateClass([
+  r()
+], ElectricityPanelCard.prototype, "_findRoom", 2);
 __decorateClass([
   r()
 ], ElectricityPanelCard.prototype, "_pendingSwitch", 2);

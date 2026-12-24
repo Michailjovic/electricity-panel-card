@@ -306,18 +306,19 @@ kterém jističi je myčka" karta neodpoví.
 
 - [x] **Opravy** (v5.8.2): `?` u zařízení, které neodpovídá, `0 W` u měřeného
       bez odběru, součty skupin, oddělovače metrik, pořadí v detailu, README
-- [ ] **Legenda a hledání** (v5.9.0): všechny jističe a jejich zařízení
+- [x] **Legenda a hledání** (v5.9.0): všechny jističe a jejich zařízení
       viditelné bez klikání, hledání podle zařízení a filtr místností
       (místnost z HA), detail začíná zařízeními, vypnutí jističe vypíše, co
       všechno tím zhasne
       - [x] Rozhodnuto (2026-12-24): **varianta A — kartičky**, ne schéma
-      - [ ] Rozhodnout: co je pod lištou bez výběru — legenda, nebo dál
-            hlavní jistič
+      - [x] Rozhodnuto (2026-12-24): bez výběru je pod lištou **legenda**,
+            hlavní jistič po kliknutí na HL
 - [ ] **Datový model a editor** (v5.10.0): `phase` a `room` u zařízení, `label`
       a `note` u okruhu, rychlé zadání (jeden řádek = jedno zařízení),
       kontrola mezer v dokumentaci
-- [ ] **Štítek na dvířka** (v5.11.0): pásek v měřítku 17,5 mm na pozici
-      a seznam zařízení k tisku
+- [ ] **Štítek na dvířka** (v5.11.0): generuje ho přímo karta z konfigurace —
+      pásek v měřítku 17,5 mm na pozici a seznam zařízení k tisku. Otevřít až
+      na pokyn, zapojení v obýváku se teď mění
 
 ---
 
